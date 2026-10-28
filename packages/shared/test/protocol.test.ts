@@ -485,3 +485,193 @@ describe("Server Messages", () => {
     });
   });
 });
+
+
+describe("protocol.md Concrete Examples Validation", () => {
+  it("validates all 8 client JSON examples from protocol.md", () => {
+    const examples = [
+      {
+        type: "auth",
+        id: "c_auth_01",
+        payload: {
+          token: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMTExMTExMS0xMTExLTQxMTEtODExMS0xMTExMTExMTExMTEiLCJ1c2VybmFtZSI6ImFsaWNlIn0.signature"
+        }
+      },
+      {
+        type: "call-request",
+        id: "c_call_req_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          calleeId: "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      {
+        type: "call-accept",
+        id: "c_call_acc_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018"
+        }
+      },
+      {
+        type: "call-reject",
+        id: "c_call_rej_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          reason: "busy"
+        }
+      },
+      {
+        type: "offer",
+        id: "c_offer_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          sdp: "v=0\r\no=- 42183818 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:111 opus/48000/2\r\n"
+        }
+      },
+      {
+        type: "answer",
+        id: "c_ans_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          sdp: "v=0\r\no=- 89123182 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:111 opus/48000/2\r\n"
+        }
+      },
+      {
+        type: "ice-candidate",
+        id: "c_ice_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          candidate: {
+            candidate: "candidate:842163049 1 udp 1677729535 192.168.1.100 54123 typ srflx raddr 192.168.1.100 rport 54123",
+            sdpMid: "0",
+            sdpMLineIndex: 0,
+            usernameFragment: "x8eF"
+          }
+        }
+      },
+      {
+        type: "hangup",
+        id: "c_hup_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          reason: "user-ended"
+        }
+      }
+    ];
+
+    for (const example of examples) {
+      const parsed = parseClientMessage(example);
+      expect(parsed.type).toBe(example.type);
+    }
+  });
+
+  it("validates all 11 server JSON examples from protocol.md", () => {
+    const examples = [
+      {
+        type: "auth-ok",
+        id: "c_auth_01",
+        payload: {
+          userId: "11111111-1111-4111-8111-111111111111",
+          username: "alice"
+        }
+      },
+      {
+        type: "auth-error",
+        id: "c_auth_01",
+        payload: {
+          code: "INVALID_TOKEN",
+          message: "The provided authentication token is invalid or expired."
+        }
+      },
+      {
+        type: "incoming-call",
+        id: "s_inc_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          callerId: "11111111-1111-4111-8111-111111111111",
+          callerUsername: "alice"
+        }
+      },
+      {
+        type: "call-accepted",
+        id: "s_acc_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          calleeId: "22222222-2222-4222-8222-222222222222"
+        }
+      },
+      {
+        type: "call-rejected",
+        id: "c_call_req_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          calleeId: "22222222-2222-4222-8222-222222222222",
+          reason: "busy"
+        }
+      },
+      {
+        type: "offer",
+        id: "s_off_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          callerId: "11111111-1111-4111-8111-111111111111",
+          sdp: "v=0\r\no=- 42183818 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:111 opus/48000/2\r\n"
+        }
+      },
+      {
+        type: "answer",
+        id: "s_ans_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          calleeId: "22222222-2222-4222-8222-222222222222",
+          sdp: "v=0\r\no=- 89123182 2 IN IP4 127.0.0.1\r\ns=-\r\nt=0 0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtpmap:111 opus/48000/2\r\n"
+        }
+      },
+      {
+        type: "ice-candidate",
+        id: "s_ice_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          fromUserId: "11111111-1111-4111-8111-111111111111",
+          candidate: {
+            candidate: "candidate:842163049 1 udp 1677729535 192.168.1.100 54123 typ srflx raddr 192.168.1.100 rport 54123",
+            sdpMid: "0",
+            sdpMLineIndex: 0,
+            usernameFragment: "x8eF"
+          }
+        }
+      },
+      {
+        type: "hangup",
+        id: "s_hup_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          reason: "user-ended"
+        }
+      },
+      {
+        type: "peer-offline",
+        id: "c_call_req_01",
+        payload: {
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+          peerId: "22222222-2222-4222-8222-222222222222",
+          reason: "callee-offline"
+        }
+      },
+      {
+        type: "error",
+        id: "c_bad_msg_01",
+        payload: {
+          code: "CALL_NOT_FOUND",
+          message: "Call session d3b07384-d113-494a-b5e8-07e008a0d018 does not exist or has expired.",
+          callId: "d3b07384-d113-494a-b5e8-07e008a0d018"
+        }
+      }
+    ];
+
+    for (const example of examples) {
+      const parsed = parseServerMessage(example);
+      expect(parsed.type).toBe(example.type);
+    }
+  });
+});
