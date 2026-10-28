@@ -1,0 +1,16 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "baseUrl": ".",
+    "paths": {
+      "@securecall/shared": ["packages/shared/src/index.ts"]
+    }
+  },
+  "include": [
+    "packages/shared/src/**/*",
+    "packages/shared/test/**/*",
+    "server/src/**/*",
+    "web/src/**/*"
+  ]
+}
+
