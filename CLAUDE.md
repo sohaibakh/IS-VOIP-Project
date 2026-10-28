@@ -1,0 +1,88 @@
+# SecureCall
+
+A private, end-to-end encrypted voice calling app for web and Android (built together). University semester project, team of 4. Closed, invite-only. Private, not anonymous or untraceable.
+
+## Current phase: Phase 1 (build only this)
+
+Build only what is listed here. Anything under "Not decided yet" must NOT be started, scaffolded, or guessed.
+
+Phase 1 scope:
+
+1. `docs/protocol.md`: the signaling protocol (source of truth for all message formats)
+2. `packages/shared`: zod schemas and TypeScript types for every protocol message
+3. `server/`: WebSocket signaling server + auth (JWT, invite codes) + SQLite
+4. `web/`: Vite + TypeScript client with 1-to-1 voice calls working between two browsers on one local network
+5. Local run setup (README with exact commands; coturn config for local use)
+
+## Decided stack
+
+| Component | Choice |
+|---|---|
+| Language | TypeScript everywhere |
+| Calls | WebRTC (DTLS-SRTP, Opus audio). No custom crypto, ever |
+| NAT traversal | coturn (TURN/STUN), run locally for now |
+| Server | Node.js 20+, Fastify (REST), `ws` (WebSockets) |
+| Validation | `zod`, schemas live in `packages/shared` |
+| Database | SQLite via `better-sqlite3` |
+| Auth | JWT + invite codes, `argon2` for password hashing |
+| Web client | Vite + TypeScript (no UI framework unless needed) |
+| Testing | Vitest |
+
+## Not decided yet (do NOT build)
+
+- Mobile app (framework and monorepo tooling still being decided by the team)
+- Text chat, group calls, iOS
+- Any hosting or VPS deployment (none for now; everything runs locally)
+- Push notifications and incoming-call screens
+
+If a task seems to need one of these, stop and ask.
+
+## Repository layout (Phase 1)
+
+```
+securecall/
+├── CLAUDE.md
+├── README.md
+├── docs/
+│   ├── protocol.md        # signaling messages (source of truth)
+│   └── threat-model.md    # what is and is not protected
+├── packages/shared/       # zod schemas + types
+├── server/                # signaling, auth, API
+├── web/                   # Vite client
+└── infra/                 # local coturn config
+```
+
+Do not create `mobile/`. Keep `packages/shared` importable from both `server` and `web` without assuming a specific monorepo tool beyond npm/pnpm workspaces.
+
+## Rules
+
+- **Protocol first.** Write and agree `docs/protocol.md` before server or web code. Every message in code must match it and be validated with the zod schema.
+- **No custom cryptography.** Use WebRTC's built-in encryption and `argon2` for passwords. Nothing else.
+- **No new dependencies** without asking. Prefer the standard library and the stack above.
+- **Validate everything** that crosses a boundary (WebSocket messages, REST bodies, env vars).
+- **Never commit secrets.** Use `.env.example`; keep `.env`, JWT keys, and TURN secrets out of git.
+- **Small steps.** One feature per branch and commit, tests included. Do not refactor unrelated code.
+- **Be honest in docs.** `threat-model.md` must state that the server can see who calls whom and when, and that traffic is private, not anonymous.
+- **Keep it lean.** No features beyond the Phase 1 scope.
+
+## Protocol outline (to be finalized in docs/protocol.md)
+
+Client to server: `auth`, `call-request`, `call-accept`, `call-reject`, `offer`, `answer`, `ice-candidate`, `hangup`.
+Server to client: `auth-ok`, `auth-error`, `incoming-call`, `call-accepted`, `call-rejected`, `offer`, `answer`, `ice-candidate`, `hangup`, `peer-offline`, `error`.
+
+Every message has: `type`, `id` (for correlation), and a typed payload. Define exact fields in zod first.
+
+## Commands (fill in as they are created)
+
+- Install: `pnpm install`
+- Run server: `pnpm --filter server dev`
+- Run web: `pnpm --filter web dev`
+- Test: `pnpm -r test`
+- Lint/typecheck: `pnpm -r lint && pnpm -r typecheck`
+
+## Definition of done for Phase 1
+
+- Two users can register with invite codes, log in, see each other as contacts, and place an encrypted 1-to-1 voice call between two browsers on the same network.
+- All protocol messages are validated by shared zod schemas.
+- Server has tests for auth and signaling.
+- README explains how to run everything locally from a clean checkout.
