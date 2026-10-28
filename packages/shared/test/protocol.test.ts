@@ -275,3 +275,213 @@ describe("Client Messages", () => {
     });
   });
 });
+
+
+describe("Server Messages", () => {
+  describe("auth-ok and auth-error", () => {
+    it("accepts valid auth-ok with UUID userId", () => {
+      const msg = {
+        type: "auth-ok",
+        id: "c-auth-1", // Echoes client's request id per Decision 1
+        payload: { userId: TEST_USER_ALICE, username: "alice" }
+      };
+      const parsed = AuthOkMessageSchema.parse(msg);
+      expect(parsed.payload.userId).toBe(TEST_USER_ALICE);
+      expect(parsed.id).toBe("c-auth-1");
+    });
+
+    it("rejects auth-ok with non-UUID userId", () => {
+      const msg = {
+        type: "auth-ok",
+        id: "c-auth-1",
+        payload: { userId: "not-a-uuid", username: "alice" }
+      };
+      expect(() => AuthOkMessageSchema.parse(msg)).toThrow();
+    });
+
+    it("accepts valid auth-error echoing client request id", () => {
+      const msg = {
+        type: "auth-error",
+        id: "c-auth-1",
+        payload: { code: "INVALID_TOKEN", message: "Token expired" }
+      };
+      const parsed = AuthErrorMessageSchema.parse(msg);
+      expect(parsed.payload.code).toBe("INVALID_TOKEN");
+      expect(parsed.id).toBe("c-auth-1");
+    });
+  });
+
+  describe("incoming-call, call-accepted, call-rejected", () => {
+    it("accepts valid incoming-call with fresh server id and UUID callerId", () => {
+      const msg = {
+        type: "incoming-call",
+        id: "s-inc-1",
+        payload: {
+          callId: TEST_CALL_ID,
+          callerId: TEST_USER_ALICE,
+          callerUsername: "alice"
+        }
+      };
+      const parsed = IncomingCallMessageSchema.parse(msg);
+      expect(parsed.payload.callerId).toBe(TEST_USER_ALICE);
+      expect(parsed.payload.callerUsername).toBe("alice");
+    });
+
+    it("accepts valid call-accepted with UUID calleeId", () => {
+      const msg = {
+        type: "call-accepted",
+        id: "s-acc-1",
+        payload: { callId: TEST_CALL_ID, calleeId: TEST_USER_BOB }
+      };
+      const parsed = CallAcceptedMessageSchema.parse(msg);
+      expect(parsed.payload.calleeId).toBe(TEST_USER_BOB);
+    });
+
+    it("accepts call-rejected with reason 'busy' echoing client request id", () => {
+      const msg = {
+        type: "call-rejected",
+        id: "c-call-req-1", // Echoes caller's request id per Decision 1
+        payload: { callId: TEST_CALL_ID, calleeId: TEST_USER_BOB, reason: "busy" }
+      };
+      const parsed = CallRejectedMessageSchema.parse(msg);
+      expect(parsed.payload.reason).toBe("busy");
+      expect(parsed.id).toBe("c-call-req-1");
+    });
+
+    it("accepts call-rejected with reason 'declined'", () => {
+      const msg = {
+        type: "call-rejected",
+        id: "c-call-req-1",
+        payload: { callId: TEST_CALL_ID, calleeId: TEST_USER_BOB, reason: "declined" }
+      };
+      const parsed = CallRejectedMessageSchema.parse(msg);
+      expect(parsed.payload.reason).toBe("declined");
+    });
+  });
+
+  describe("relayed offer, answer, ice-candidate, hangup", () => {
+    it("accepts relayed server offer with UUID callerId", () => {
+      const msg = {
+        type: "offer",
+        id: "s-off-1",
+        payload: {
+          callId: TEST_CALL_ID,
+          callerId: TEST_USER_ALICE,
+          sdp: "v=0\r\n..."
+        }
+      };
+      const parsed = ServerOfferMessageSchema.parse(msg);
+      expect(parsed.payload.callerId).toBe(TEST_USER_ALICE);
+    });
+
+    it("accepts relayed server answer with UUID calleeId", () => {
+      const msg = {
+        type: "answer",
+        id: "s-ans-1",
+        payload: {
+          callId: TEST_CALL_ID,
+          calleeId: TEST_USER_BOB,
+          sdp: "v=0\r\n..."
+        }
+      };
+      const parsed = ServerAnswerMessageSchema.parse(msg);
+      expect(parsed.payload.calleeId).toBe(TEST_USER_BOB);
+    });
+
+    it("accepts relayed server ice-candidate with UUID fromUserId", () => {
+      const msg = {
+        type: "ice-candidate",
+        id: "s-ice-1",
+        payload: {
+          callId: TEST_CALL_ID,
+          fromUserId: TEST_USER_ALICE,
+          candidate: {
+            candidate: "candidate:123 1 udp ...",
+            sdpMid: "0",
+            sdpMLineIndex: 0
+          }
+        }
+      };
+      const parsed = ServerIceCandidateMessageSchema.parse(msg);
+      expect(parsed.payload.fromUserId).toBe(TEST_USER_ALICE);
+    });
+
+    it("accepts relayed server hangup", () => {
+      const msg = {
+        type: "hangup",
+        id: "s-hup-1",
+        payload: { callId: TEST_CALL_ID, reason: "peer-ended" }
+      };
+      const parsed = ServerHangupMessageSchema.parse(msg);
+      expect(parsed.payload.reason).toBe("peer-ended");
+    });
+  });
+
+  describe("peer-offline and error", () => {
+    it("accepts valid peer-offline with UUID peerId echoing client request id", () => {
+      const msg = {
+        type: "peer-offline",
+        id: "c-call-req-1",
+        payload: { callId: TEST_CALL_ID, peerId: TEST_USER_BOB, reason: "callee-offline" }
+      };
+      const parsed = PeerOfflineMessageSchema.parse(msg);
+      expect(parsed.payload.peerId).toBe(TEST_USER_BOB);
+      expect(parsed.id).toBe("c-call-req-1");
+    });
+
+    it("accepts error echoing client request id", () => {
+      const msg = {
+        type: "error",
+        id: "c-bad-msg-1", // Echoes offending client message id per Decision 1
+        payload: {
+          code: "CALL_NOT_FOUND",
+          message: "No such call",
+          callId: TEST_CALL_ID
+        }
+      };
+      const parsed = ErrorMessageSchema.parse(msg);
+      expect(parsed.payload.callId).toBe(TEST_CALL_ID);
+      expect(parsed.id).toBe("c-bad-msg-1");
+    });
+
+    it("accepts error without callId", () => {
+      const msg = {
+        type: "error",
+        id: "c-bad-msg-2",
+        payload: {
+          code: "BAD_REQUEST",
+          message: "Malformed message"
+        }
+      };
+      const parsed = ErrorMessageSchema.parse(msg);
+      expect(parsed.payload.code).toBe("BAD_REQUEST");
+      expect(parsed.payload.callId).toBeUndefined();
+    });
+  });
+
+  describe("ServerMessage union discriminator", () => {
+    it("correctly parses any valid server message through parseServerMessage", () => {
+      const valid = {
+        type: "incoming-call",
+        id: "s-inc-1",
+        payload: {
+          callId: TEST_CALL_ID,
+          callerId: TEST_USER_ALICE,
+          callerUsername: "alice"
+        }
+      };
+      const parsed = parseServerMessage(valid);
+      expect(parsed.type).toBe("incoming-call");
+    });
+
+    it("rejects unknown server message type", () => {
+      const invalid = {
+        type: "unknown-server-type",
+        id: "s-unknown-1",
+        payload: {}
+      };
+      const result = safeParseServerMessage(invalid);
+      expect(result.success).toBe(false);
+    });
+  });
+});
