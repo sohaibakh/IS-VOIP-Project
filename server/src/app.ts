@@ -8,10 +8,18 @@ import { registerRateLimit } from "./plugins/rate-limit.js";
 import { authRoutes } from "./routes/auth.js";
 import { contactsRoutes } from "./routes/contacts.js";
 import { invitesRoutes } from "./routes/invites.js";
+import { SignalingServer } from "./signaling/index.js";
+
+declare module "fastify" {
+  interface FastifyInstance {
+    signaling: SignalingServer;
+  }
+}
 
 export interface AppOptions {
   config?: Config;
   db?: Database.Database;
+  signalingAuthTimeoutMs?: number;
 }
 
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
@@ -31,7 +39,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
   await registerJwt(app, config);
   await registerRateLimit(app, config);
 
-  // Register routes under /api
+  // Register REST routes under /api
   await app.register(
     async (apiScope) => {
       await apiScope.register(authRoutes(repo, config), { prefix: "/auth" });
@@ -40,6 +48,20 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     },
     { prefix: "/api" }
   );
+
+  // Attach WebSocket signaling server to Fastify's underlying HTTP server
+  const signaling = new SignalingServer({
+    server: app.server,
+    path: "/ws",
+    config,
+    authTimeoutMs: options.signalingAuthTimeoutMs
+  });
+
+  app.decorate("signaling", signaling);
+
+  app.addHook("onClose", async () => {
+    await signaling.close();
+  });
 
   return app;
 }

@@ -1,0 +1,573 @@
+import crypto from "node:crypto";
+import type { Server as HttpServer } from "node:http";
+import { WebSocketServer, WebSocket } from "ws";
+import jwt from "jsonwebtoken";
+import {
+  safeParseClientMessage,
+  AuthMessageSchema,
+  type ServerMessage
+} from "@securecall/shared";
+import type { Config } from "../config.js";
+import { SignalingState } from "./state.js";
+import type { AuthenticatedUser } from "./types.js";
+
+export interface SignalingServerOptions {
+  server?: HttpServer;
+  path?: string;
+  config: Config;
+  authTimeoutMs?: number;
+  state?: SignalingState;
+}
+
+export class SignalingServer {
+  public wss: WebSocketServer;
+  public state: SignalingState;
+  private config: Config;
+  private authTimeoutMs: number;
+
+  constructor(options: SignalingServerOptions) {
+    this.config = options.config;
+    this.authTimeoutMs = options.authTimeoutMs ?? 5000;
+    this.state = options.state ?? new SignalingState();
+
+    this.wss = new WebSocketServer({
+      server: options.server,
+      path: options.path ?? "/ws"
+    });
+
+    this.wss.on("connection", (ws: WebSocket) => {
+      this.handleConnection(ws);
+    });
+  }
+
+  private send(ws: WebSocket, message: ServerMessage): void {
+    if (ws.readyState === WebSocket.OPEN) {
+      ws.send(JSON.stringify(message));
+    }
+  }
+
+  private handleConnection(ws: WebSocket): void {
+    let currentUser: AuthenticatedUser | null = null;
+    let isAuthenticated = false;
+
+    // Sockets that don't authenticate within 5 seconds are closed
+    const authTimer = setTimeout(() => {
+      if (!isAuthenticated) {
+        this.send(ws, {
+          type: "auth-error",
+          id: "auth-timeout",
+          payload: {
+            code: "AUTH_TIMEOUT",
+            message: "Authentication timeout: must authenticate within 5 seconds"
+          }
+        });
+        ws.close(4001, "Auth timeout");
+      }
+    }, this.authTimeoutMs);
+
+    ws.on("message", (data: Buffer | string) => {
+      let rawJson: unknown;
+      try {
+        rawJson = JSON.parse(data.toString());
+      } catch {
+        this.send(ws, {
+          type: "error",
+          id: "unknown",
+          payload: {
+            code: "BAD_REQUEST",
+            message: "Malformed JSON message"
+          }
+        });
+        return;
+      }
+
+      if (!isAuthenticated) {
+        // First message must be auth
+        const parsedAuth = AuthMessageSchema.safeParse(rawJson);
+        if (!parsedAuth.success) {
+          const rawObj = rawJson && typeof rawJson === "object" ? (rawJson as Record<string, unknown>) : {};
+          const msgId = typeof rawObj.id === "string" ? rawObj.id : "unknown";
+          this.send(ws, {
+            type: "error",
+            id: msgId,
+            payload: {
+              code: "UNAUTHORIZED",
+              message: "Must authenticate with valid auth message first"
+            }
+          });
+          clearTimeout(authTimer);
+          ws.close(4002, "Unauthorized");
+          return;
+        }
+
+        const { token } = parsedAuth.data.payload;
+        let tokenPayload: { userId: string; username: string };
+        try {
+          tokenPayload = jwt.verify(token, this.config.JWT_SECRET) as { userId: string; username: string };
+          if (!tokenPayload.userId || !tokenPayload.username) {
+            throw new Error("Invalid token payload structure");
+          }
+        } catch {
+          this.send(ws, {
+            type: "auth-error",
+            id: parsedAuth.data.id,
+            payload: {
+              code: "INVALID_TOKEN",
+              message: "The provided authentication token is invalid or expired."
+            }
+          });
+          clearTimeout(authTimer);
+          ws.close(4003, "Invalid token");
+          return;
+        }
+
+        clearTimeout(authTimer);
+        isAuthenticated = true;
+
+        currentUser = {
+          userId: tokenPayload.userId,
+          username: tokenPayload.username,
+          ws,
+          callId: null
+        };
+
+        const existing = this.state.addUser(currentUser);
+        if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
+          existing.ws.close(4000, "Replaced by new connection");
+        }
+
+        this.send(ws, {
+          type: "auth-ok",
+          id: parsedAuth.data.id,
+          payload: {
+            userId: currentUser.userId,
+            username: currentUser.username
+          }
+        });
+        return;
+      }
+
+      // Socket is authenticated, validate message
+      const parsedClient = safeParseClientMessage(rawJson);
+      if (!parsedClient.success) {
+        const rawObj = rawJson && typeof rawJson === "object" ? (rawJson as Record<string, unknown>) : {};
+        const msgId = typeof rawObj.id === "string" ? rawObj.id : "unknown";
+        const rawCallId =
+          rawObj.payload && typeof rawObj.payload === "object" && typeof (rawObj.payload as Record<string, unknown>).callId === "string"
+            ? ((rawObj.payload as Record<string, unknown>).callId as string)
+            : null;
+
+        const message = parsedClient.error.issues.map((i) => i.message).join(", ");
+        this.send(ws, {
+          type: "error",
+          id: msgId,
+          payload: {
+            code: "BAD_REQUEST",
+            message,
+            callId: rawCallId
+          }
+        });
+        return;
+      }
+
+      if (!currentUser) return;
+      const msg = parsedClient.data;
+
+      switch (msg.type) {
+        case "auth": {
+          // Re-authenticating while already authenticated
+          this.send(ws, {
+            type: "auth-ok",
+            id: msg.id,
+            payload: {
+              userId: currentUser.userId,
+              username: currentUser.username
+            }
+          });
+          break;
+        }
+
+        case "call-request": {
+          const { callId, calleeId } = msg.payload;
+
+          if (calleeId === currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "BAD_REQUEST",
+                message: "Cannot call yourself",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (this.state.getUserState(currentUser.userId) !== "idle") {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "INVALID_STATE",
+                message: "You are already in a call",
+                callId
+              }
+            });
+            return;
+          }
+
+          const callee = this.state.getUser(calleeId);
+          if (!callee) {
+            this.send(ws, {
+              type: "peer-offline",
+              id: msg.id,
+              payload: {
+                callId,
+                peerId: calleeId,
+                reason: "callee-offline"
+              }
+            });
+            return;
+          }
+
+          if (this.state.getUserState(calleeId) !== "idle") {
+            // Auto-reject busy user without sending incoming-call
+            this.send(ws, {
+              type: "call-rejected",
+              id: msg.id,
+              payload: {
+                callId,
+                calleeId,
+                reason: "busy"
+              }
+            });
+            return;
+          }
+
+          this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
+
+          this.send(callee.ws, {
+            type: "incoming-call",
+            id: crypto.randomUUID(),
+            payload: {
+              callId,
+              callerId: currentUser.userId,
+              callerUsername: currentUser.username
+            }
+          });
+          break;
+        }
+
+        case "call-accept": {
+          const { callId } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call || call.state !== "ringing") {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "INVALID_STATE",
+                message: "Call is not in ringing state",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (call.calleeId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "Only the invited callee can accept this call",
+                callId
+              }
+            });
+            return;
+          }
+
+          this.state.setCallState(callId, "in-call");
+
+          const caller = this.state.getUser(call.callerId);
+          if (caller) {
+            this.send(caller.ws, {
+              type: "call-accepted",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                calleeId: currentUser.userId
+              }
+            });
+          }
+          break;
+        }
+
+        case "call-reject": {
+          const { callId, reason } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call || call.state !== "ringing") {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "INVALID_STATE",
+                message: "Call is not in ringing state",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (call.calleeId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "Only the invited callee can reject this call",
+                callId
+              }
+            });
+            return;
+          }
+
+          const callerReqId = call.callerRequestId;
+          const callerId = call.callerId;
+          this.state.removeCall(callId);
+
+          const caller = this.state.getUser(callerId);
+          if (caller) {
+            this.send(caller.ws, {
+              type: "call-rejected",
+              id: callerReqId,
+              payload: {
+                callId,
+                calleeId: currentUser.userId,
+                reason
+              }
+            });
+          }
+          break;
+        }
+
+        case "offer": {
+          const { callId, sdp } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call || call.state !== "in-call") {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "INVALID_STATE",
+                message: "Call is not active",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (call.callerId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "Only the caller can send the offer",
+                callId
+              }
+            });
+            return;
+          }
+
+          const callee = this.state.getUser(call.calleeId);
+          if (callee) {
+            this.send(callee.ws, {
+              type: "offer",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                callerId: currentUser.userId,
+                sdp
+              }
+            });
+          }
+          break;
+        }
+
+        case "answer": {
+          const { callId, sdp } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call || call.state !== "in-call") {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "INVALID_STATE",
+                message: "Call is not active",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (call.calleeId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "Only the callee can send the answer",
+                callId
+              }
+            });
+            return;
+          }
+
+          const caller = this.state.getUser(call.callerId);
+          if (caller) {
+            this.send(caller.ws, {
+              type: "answer",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                calleeId: currentUser.userId,
+                sdp
+              }
+            });
+          }
+          break;
+        }
+
+        case "ice-candidate": {
+          const { callId, candidate } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "CALL_NOT_FOUND",
+                message: "Call does not exist",
+                callId
+              }
+            });
+            return;
+          }
+
+          if (call.callerId !== currentUser.userId && call.calleeId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "You are not a participant in this call",
+                callId
+              }
+            });
+            return;
+          }
+
+          const targetPeerId = currentUser.userId === call.callerId ? call.calleeId : call.callerId;
+          const targetPeer = this.state.getUser(targetPeerId);
+
+          if (targetPeer) {
+            this.send(targetPeer.ws, {
+              type: "ice-candidate",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                fromUserId: currentUser.userId,
+                candidate
+              }
+            });
+          }
+          break;
+        }
+
+        case "hangup": {
+          const { callId, reason } = msg.payload;
+          const call = this.state.getCall(callId);
+
+          if (!call) {
+            return;
+          }
+
+          if (call.callerId !== currentUser.userId && call.calleeId !== currentUser.userId) {
+            this.send(ws, {
+              type: "error",
+              id: msg.id,
+              payload: {
+                code: "UNAUTHORIZED",
+                message: "You are not a participant in this call",
+                callId
+              }
+            });
+            return;
+          }
+
+          const targetPeerId = currentUser.userId === call.callerId ? call.calleeId : call.callerId;
+          this.state.removeCall(callId);
+
+          const targetPeer = this.state.getUser(targetPeerId);
+          if (targetPeer) {
+            this.send(targetPeer.ws, {
+              type: "hangup",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                reason
+              }
+            });
+          }
+          break;
+        }
+      }
+    });
+
+    const cleanup = () => {
+      clearTimeout(authTimer);
+      if (currentUser) {
+        const call = this.state.getCallForUser(currentUser.userId);
+        if (call) {
+          const targetPeerId = currentUser.userId === call.callerId ? call.calleeId : call.callerId;
+          this.state.removeCall(call.callId);
+
+          const targetPeer = this.state.getUser(targetPeerId);
+          if (targetPeer) {
+            this.send(targetPeer.ws, {
+              type: "hangup",
+              id: crypto.randomUUID(),
+              payload: {
+                callId: call.callId,
+                reason: "peer-disconnected"
+              }
+            });
+          }
+        }
+        this.state.removeUser(currentUser.userId);
+      }
+    };
+
+    ws.on("close", cleanup);
+    ws.on("error", cleanup);
+  }
+
+  public async close(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      for (const client of this.wss.clients) {
+        client.terminate();
+      }
+      this.state.clear();
+      this.wss.close((err) => {
+        if (err) reject(err);
+        else resolve();
+      });
+    });
+  }
+}
