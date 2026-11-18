@@ -34,7 +34,7 @@ securecall/
 │   ├── protocol.md        # Signaling protocol specifications (source of truth)
 │   └── threat-model.md    # Security boundaries: what is and is not protected
 ├── packages/
-│   └── shared/            # Zod schemas, inferred types, protocol validators
+│   └── shared/            # Zod schemas, inferred types, protocol & REST validators
 ├── server/                # Fastify REST API, ws signaling server, SQLite DB
 ├── web/                   # Vite TypeScript client for 1-to-1 WebRTC calls
 └── infra/                 # Local coturn STUN/TURN configuration
@@ -61,16 +61,23 @@ pnpm install
 ```bash
 cp .env.example .env
 ```
+Ensure `JWT_SECRET` in `.env` is set to a secure string. The server will fail startup if `JWT_SECRET` is missing.
 
-### 3. Build & Test Shared Protocol Package
+### 3. Generate Initial System Invite Code (Seed Script)
+```bash
+pnpm --filter server seed
+```
+This initializes the SQLite database schema (at `SQLITE_DB_PATH`) and outputs a single-use initial invite code (e.g. `sc_inv_...`) needed to register the first account.
+
+### 4. Run Tests & Typechecks
 ```bash
 pnpm -r test
 pnpm -r typecheck
 ```
 
-### 4. Running Services (Phase 1)
+### 5. Running Services (Phase 1)
 ```bash
-# Run signaling server in development mode
+# Run Fastify REST API server in development mode
 pnpm --filter server dev
 
 # Run web client in development mode
@@ -84,4 +91,3 @@ pnpm --filter web dev
 - [Signaling Protocol Specification](file:///docs/protocol.md)
 - [Threat Model & Security Guarantees](file:///docs/threat-model.md)
 - [Project Constitution & Rules](file:///CLAUDE.md)
-
