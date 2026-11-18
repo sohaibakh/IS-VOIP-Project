@@ -7,6 +7,21 @@ import {
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "authenticating" | "authenticated";
 
+export type ServerMessageMap = {
+  "auth-ok": Extract<ServerMessage, { type: "auth-ok" }>;
+  "auth-error": Extract<ServerMessage, { type: "auth-error" }>;
+  "incoming-call": Extract<ServerMessage, { type: "incoming-call" }>;
+  "call-accepted": Extract<ServerMessage, { type: "call-accepted" }>;
+  "call-rejected": Extract<ServerMessage, { type: "call-rejected" }>;
+  "offer": Extract<ServerMessage, { type: "offer" }>;
+  "answer": Extract<ServerMessage, { type: "answer" }>;
+  "ice-candidate": Extract<ServerMessage, { type: "ice-candidate" }>;
+  "hangup": Extract<ServerMessage, { type: "hangup" }>;
+  "peer-offline": Extract<ServerMessage, { type: "peer-offline" }>;
+  "error": Extract<ServerMessage, { type: "error" }>;
+  "*": ServerMessage;
+};
+
 export interface SignalingClientOptions {
   url?: string;
   getToken?: () => string | null;
@@ -17,7 +32,6 @@ export interface SignalingClientOptions {
   WebSocketClass?: typeof WebSocket;
 }
 
-type MessageHandler<T extends ServerMessage> = (message: T) => void;
 type ConnectionStateListener = (state: ConnectionState) => void;
 
 interface PendingRequest {
@@ -85,7 +99,7 @@ export class SignalingClient {
     }
   }
 
-  public on<T extends ServerMessage>(type: T["type"] | "*", handler: MessageHandler<T>): () => void {
+  public on<K extends keyof ServerMessageMap>(type: K, handler: (message: ServerMessageMap[K]) => void): () => void {
     if (!this.listeners.has(type)) {
       this.listeners.set(type, new Set());
     }
