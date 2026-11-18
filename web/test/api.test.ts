@@ -1,0 +1,133 @@
+import { describe, it, expect, beforeEach, vi } from "vitest";
+import { ApiClient, ApiError } from "../src/api.js";
+
+describe("ApiClient", () => {
+  let client: ApiClient;
+  const mockStorage: Record<string, string> = {};
+
+  beforeEach(() => {
+    for (const key of Object.keys(mockStorage)) {
+      delete mockStorage[key];
+    }
+
+    vi.stubGlobal("sessionStorage", {
+      getItem: (k: string) => mockStorage[k] || null,
+      setItem: (k: string, v: string) => {
+        mockStorage[k] = v;
+      },
+      removeItem: (k: string) => {
+        delete mockStorage[k];
+      }
+    });
+
+    client = new ApiClient("http://127.0.0.1:3000");
+  });
+
+  it("handles register with successful zod validation", async () => {
+    const mockAuthResponse = {
+      token: "mock-jwt-token-xyz",
+      user: {
+        userId: "11111111-1111-4111-8111-111111111111",
+        username: "alice"
+      }
+    };
+
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify(mockAuthResponse)
+    }));
+
+    const result = await client.register({
+      username: "alice",
+      password: "password123",
+      inviteCode: "inv_123"
+    });
+
+    expect(result).toEqual(mockAuthResponse);
+    expect(client.getToken()).toBe("mock-jwt-token-xyz");
+    expect(client.getCurrentUser()).toEqual(mockAuthResponse.user);
+    expect(client.isAuthenticated()).toBe(true);
+    expect(mockStorage["securecall_auth_token"]).toBe("mock-jwt-token-xyz");
+  });
+
+  it("rejects invalid response schema with schema validation error", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () => JSON.stringify({ invalid: true })
+    }));
+
+    await expect(client.login({ username: "alice", password: "pwd" })).rejects.toThrow(
+      "Invalid response structure from login endpoint"
+    );
+  });
+
+  it("parses structured API errors from server", async () => {
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+      ok: false,
+      status: 400,
+      statusText: "Bad Request",
+      text: async () =>
+        JSON.stringify({
+          error: "INVALID_CREDENTIALS",
+          message: "Incorrect username or password",
+          statusCode: 400
+        })
+    }));
+
+    try {
+      await client.login({ username: "alice", password: "bad" });
+      expect.unreachable();
+    } catch (err) {
+      expect(err).toBeInstanceOf(ApiError);
+      const apiErr = err as ApiError;
+      expect(apiErr.statusCode).toBe(400);
+      expect(apiErr.errorCode).toBe("INVALID_CREDENTIALS");
+      expect(apiErr.message).toBe("Incorrect username or password");
+    }
+  });
+
+  it("adds Authorization header for authenticated endpoints", async () => {
+    const fetchMock = vi.fn().mockResolvedValue({
+      ok: true,
+      text: async () =>
+        JSON.stringify({
+          contacts: [
+            { userId: "22222222-2222-4222-8222-222222222222", username: "bob" }
+          ]
+        })
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    client.setSession({
+      token: "token-abc-123",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+
+    const contacts = await client.getContacts();
+    expect(contacts).toHaveLength(1);
+    expect(contacts[0].username).toBe("bob");
+
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:3000/api/contacts",
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          Authorization: "Bearer token-abc-123"
+        })
+      })
+    );
+  });
+
+  it("clearSession removes in-memory and stored token", () => {
+    client.setSession({
+      token: "token-to-delete",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+    expect(client.isAuthenticated()).toBe(true);
+
+    client.clearSession();
+    expect(client.isAuthenticated()).toBe(false);
+    expect(client.getToken()).toBeNull();
+    expect(client.getCurrentUser()).toBeNull();
+    expect(mockStorage["securecall_auth_token"]).toBeUndefined();
+  });
+});
