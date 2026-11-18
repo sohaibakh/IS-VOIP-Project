@@ -16,6 +16,8 @@ export interface SignalingServerOptions {
   path?: string;
   config: Config;
   authTimeoutMs?: number;
+  ringTimeoutMs?: number;
+  pingIntervalMs?: number;
   state?: SignalingState;
 }
 
@@ -24,10 +26,16 @@ export class SignalingServer {
   public state: SignalingState;
   private config: Config;
   private authTimeoutMs: number;
+  private ringTimeoutMs: number;
+  private pingIntervalMs: number;
+  private heartbeatTimer: NodeJS.Timeout | null = null;
+  private clientMissedPongs = new WeakMap<WebSocket, number>();
 
   constructor(options: SignalingServerOptions) {
     this.config = options.config;
     this.authTimeoutMs = options.authTimeoutMs ?? 5000;
+    this.ringTimeoutMs = options.ringTimeoutMs ?? this.config.RING_TIMEOUT_MS;
+    this.pingIntervalMs = options.pingIntervalMs ?? this.config.WS_PING_INTERVAL_MS;
     this.state = options.state ?? new SignalingState();
 
     this.wss = new WebSocketServer({
@@ -38,6 +46,8 @@ export class SignalingServer {
     this.wss.on("connection", (ws: WebSocket) => {
       this.handleConnection(ws);
     });
+
+    this.startHeartbeat();
   }
 
   private send(ws: WebSocket, message: ServerMessage): void {
@@ -49,6 +59,11 @@ export class SignalingServer {
   private handleConnection(ws: WebSocket): void {
     let currentUser: AuthenticatedUser | null = null;
     let isAuthenticated = false;
+
+    this.clientMissedPongs.set(ws, 0);
+    ws.on("pong", () => {
+      this.clientMissedPongs.set(ws, 0);
+    });
 
     // Sockets that don't authenticate within 5 seconds are closed
     const authTimer = setTimeout(() => {
@@ -245,6 +260,45 @@ export class SignalingServer {
           }
 
           this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
+
+          const activeCall = this.state.getCall(callId);
+          if (activeCall) {
+            activeCall.ringTimer = setTimeout(() => {
+              const currentCall = this.state.getCall(callId);
+              if (currentCall && currentCall.state === "ringing") {
+                const callerReqId = currentCall.callerRequestId;
+                const callerId = currentCall.callerId;
+                const targetCalleeId = currentCall.calleeId;
+
+                this.state.removeCall(callId);
+
+                const callerUser = this.state.getUser(callerId);
+                if (callerUser) {
+                  this.send(callerUser.ws, {
+                    type: "call-rejected",
+                    id: callerReqId,
+                    payload: {
+                      callId,
+                      calleeId: targetCalleeId,
+                      reason: "timeout"
+                    }
+                  });
+                }
+
+                const calleeUser = this.state.getUser(targetCalleeId);
+                if (calleeUser) {
+                  this.send(calleeUser.ws, {
+                    type: "hangup",
+                    id: crypto.randomUUID(),
+                    payload: {
+                      callId,
+                      reason: "timeout"
+                    }
+                  });
+                }
+              }
+            }, this.ringTimeoutMs);
+          }
 
           this.send(callee.ws, {
             type: "incoming-call",
@@ -558,7 +612,32 @@ export class SignalingServer {
     ws.on("error", cleanup);
   }
 
+  private startHeartbeat(): void {
+    if (this.pingIntervalMs <= 0) return;
+    this.heartbeatTimer = setInterval(() => {
+      for (const client of this.wss.clients) {
+        if (client.readyState !== WebSocket.OPEN) {
+          continue;
+        }
+
+        const missed = this.clientMissedPongs.get(client) ?? 0;
+        if (missed >= 2) {
+          client.terminate();
+          continue;
+        }
+
+        this.clientMissedPongs.set(client, missed + 1);
+        client.ping();
+      }
+    }, this.pingIntervalMs);
+    this.heartbeatTimer.unref();
+  }
+
   public async close(): Promise<void> {
+    if (this.heartbeatTimer) {
+      clearInterval(this.heartbeatTimer);
+      this.heartbeatTimer = null;
+    }
     return new Promise((resolve, reject) => {
       for (const client of this.wss.clients) {
         client.terminate();

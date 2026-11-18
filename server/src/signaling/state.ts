@@ -67,6 +67,10 @@ export class SignalingState {
   setCallState(callId: string, state: "ringing" | "in-call"): void {
     const call = this.activeCalls.get(callId);
     if (call) {
+      if (state !== "ringing" && call.ringTimer) {
+        clearTimeout(call.ringTimer);
+        call.ringTimer = undefined;
+      }
       call.state = state;
     }
   }
@@ -74,6 +78,11 @@ export class SignalingState {
   removeCall(callId: string): ActiveCall | undefined {
     const call = this.activeCalls.get(callId);
     if (!call) return undefined;
+
+    if (call.ringTimer) {
+      clearTimeout(call.ringTimer);
+      call.ringTimer = undefined;
+    }
 
     this.activeCalls.delete(callId);
 
@@ -104,6 +113,12 @@ export class SignalingState {
   }
 
   clear(): void {
+    for (const call of this.activeCalls.values()) {
+      if (call.ringTimer) {
+        clearTimeout(call.ringTimer);
+        call.ringTimer = undefined;
+      }
+    }
     this.onlineUsers.clear();
     this.activeCalls.clear();
   }

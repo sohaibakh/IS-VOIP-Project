@@ -8,7 +8,9 @@ const EnvSchema = z.object({
   JWT_EXPIRES_IN: z.string().default("1h"),
   SQLITE_DB_PATH: z.string().default("./data/securecall.db"),
   RATE_LIMIT_MAX_AUTH: z.coerce.number().int().positive().default(10),
-  RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute")
+  RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute"),
+  RING_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
+  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000)
 });
 
 export type Config = z.infer<typeof EnvSchema>;

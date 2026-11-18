@@ -32,9 +32,10 @@ Immediately upon establishing a WebSocket connection, the client MUST transmit a
 - All user identifiers (`userId`, `calleeId`, `callerId`, `peerId`, `fromUserId`) are permanent system UUIDs (`z.string().uuid()`).
 - Username-to-UUID lookup and contact lists are handled via REST API endpoints (`/api/contacts`), NOT via the real-time signaling protocol.
 
-### 1.4 Concurrency & Busy Policy
+### 1.4 Concurrency, Busy & Ring Timeout Policy
 - There is **no call waiting**. A user may be engaged in at most one call session at any time.
 - If a caller initiates a `call-request` targeting a user who is currently in an active or ringing call, the server MUST immediately auto-reject the request with a `call-rejected` message (`reason: "busy"`). The busy callee is NEVER sent an `incoming-call` notification.
+- **Ring Timeout:** If a call in the `"ringing"` state is not answered (`call-accept`) or declined (`call-reject`) within the ring timeout (default 45 seconds, configurable via `RING_TIMEOUT_MS`), the server clears the call state, transmits `call-rejected` with `reason: "timeout"` to the caller (echoing the caller's request `id`), and sends `hangup` (`reason: "timeout"`) to the callee.
 
 ---
 
@@ -307,7 +308,7 @@ Delivered to the caller when a call is declined (either manually by the callee, 
 **Payload Fields:**
 - `callId` (`string`, UUIDv4): Call session identifier.
 - `calleeId` (`string`, UUIDv4): User ID (UUID) of the rejecting/busy peer.
-- `reason` (`string`): Stated rejection reason (`"busy"`, `"declined"`, `"unavailable"`).
+- `reason` (`string`): Stated rejection reason (`"busy"`, `"declined"`, `"unavailable"`, `"timeout"`).
 
 **Example JSON:**
 ```json

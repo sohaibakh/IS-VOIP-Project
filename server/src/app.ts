@@ -20,6 +20,8 @@ export interface AppOptions {
   config?: Config;
   db?: Database.Database;
   signalingAuthTimeoutMs?: number;
+  signalingRingTimeoutMs?: number;
+  signalingPingIntervalMs?: number;
 }
 
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
@@ -54,7 +56,9 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     server: app.server,
     path: "/ws",
     config,
-    authTimeoutMs: options.signalingAuthTimeoutMs
+    authTimeoutMs: options.signalingAuthTimeoutMs,
+    ringTimeoutMs: options.signalingRingTimeoutMs,
+    pingIntervalMs: options.signalingPingIntervalMs
   });
 
   app.decorate("signaling", signaling);

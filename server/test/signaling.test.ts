@@ -581,4 +581,151 @@ describe("WebSocket Signaling Server", () => {
     const closeInfo = await client.waitForClose();
     expect(closeInfo.code).toBe(4001);
   });
+
+  it("10. ring timeout clears call state, sends call-rejected to caller and hangup to callee", async () => {
+    const ringApp = await buildApp({
+      config: testConfig,
+      db: createDatabase(":memory:"),
+      signalingRingTimeoutMs: 150
+    });
+    await ringApp.listen({ port: 0, host: "127.0.0.1" });
+    const port = (ringApp.server.address() as AddressInfo).port;
+    const ringWsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    try {
+      const alice = new TestWsClient(ringWsUrl);
+      const bob = new TestWsClient(ringWsUrl);
+      await alice.waitForOpen();
+      await bob.waitForOpen();
+
+      alice.send({ type: "auth", id: "a_auth", payload: { token: tokenAlice } });
+      await alice.nextMessage();
+      bob.send({ type: "auth", id: "b_auth", payload: { token: tokenBob } });
+      await bob.nextMessage();
+
+      const callId = crypto.randomUUID();
+      alice.send({
+        type: "call-request",
+        id: "call_req_timeout",
+        payload: { callId, calleeId: userBob.userId }
+      });
+
+      // Bob receives incoming-call
+      const incoming = await bob.nextMessage();
+      expect(incoming.type).toBe("incoming-call");
+      expect(incoming.payload.callId).toBe(callId);
+
+      // Callee does not answer. After ~150ms timeout fires.
+      const callerRejected = await alice.nextMessage();
+      expect(callerRejected).toEqual({
+        type: "call-rejected",
+        id: "call_req_timeout",
+        payload: {
+          callId,
+          calleeId: userBob.userId,
+          reason: "timeout"
+        }
+      });
+
+      const calleeHangup = await bob.nextMessage();
+      expect(calleeHangup.type).toBe("hangup");
+      expect(calleeHangup.payload).toEqual({
+        callId,
+        reason: "timeout"
+      });
+
+      // Verify call state cleared: both users are idle again
+      expect(ringApp.signaling.state.getUserState(userAlice.userId)).toBe("idle");
+      expect(ringApp.signaling.state.getUserState(userBob.userId)).toBe("idle");
+      expect(ringApp.signaling.state.getCall(callId)).toBeUndefined();
+
+      alice.close();
+      bob.close();
+    } finally {
+      await ringApp.close();
+    }
+  });
+
+  it("11. ping/pong terminates socket missing two pongs and executes disconnect cleanup", async () => {
+    const pingApp = await buildApp({
+      config: testConfig,
+      db: createDatabase(":memory:"),
+      signalingPingIntervalMs: 50
+    });
+    await pingApp.listen({ port: 0, host: "127.0.0.1" });
+    const port = (pingApp.server.address() as AddressInfo).port;
+    const pingWsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    try {
+      const alice = new TestWsClient(pingWsUrl);
+      const bob = new TestWsClient(pingWsUrl);
+      await alice.waitForOpen();
+      await bob.waitForOpen();
+
+      alice.send({ type: "auth", id: "a_auth", payload: { token: tokenAlice } });
+      await alice.nextMessage();
+      bob.send({ type: "auth", id: "b_auth", payload: { token: tokenBob } });
+      await bob.nextMessage();
+
+      // Alice and Bob enter an active call
+      const callId = crypto.randomUUID();
+      alice.send({ type: "call-request", id: "req1", payload: { callId, calleeId: userBob.userId } });
+      await bob.nextMessage();
+      bob.send({ type: "call-accept", id: "acc1", payload: { callId } });
+      await alice.nextMessage();
+
+      expect(pingApp.signaling.state.getUserState(userAlice.userId)).toBe("in-call");
+      expect(pingApp.signaling.state.getUserState(userBob.userId)).toBe("in-call");
+
+      // Prevent Bob from replying to pings (simulate unresponsive socket)
+      bob.ws.pong = () => {};
+
+      // Bob should be terminated after missing 2 pongs (~150ms)
+      const closeInfo = await bob.waitForClose(3000);
+      expect(closeInfo).toBeDefined();
+
+      // Alice should receive hangup with peer-disconnected
+      const hangupMsg = await alice.nextMessage();
+      expect(hangupMsg.type).toBe("hangup");
+      expect(hangupMsg.payload.callId).toBe(callId);
+      expect(hangupMsg.payload.reason).toBe("peer-disconnected");
+
+      // Bob removed from signaling state and Alice back to idle
+      expect(pingApp.signaling.state.getUser(userBob.userId)).toBeUndefined();
+      expect(pingApp.signaling.state.getUserState(userAlice.userId)).toBe("idle");
+
+      alice.close();
+    } finally {
+      await pingApp.close();
+    }
+  });
+
+  it("12. ping/pong keeps responsive sockets alive", async () => {
+    const pingApp = await buildApp({
+      config: testConfig,
+      db: createDatabase(":memory:"),
+      signalingPingIntervalMs: 50
+    });
+    await pingApp.listen({ port: 0, host: "127.0.0.1" });
+    const port = (pingApp.server.address() as AddressInfo).port;
+    const pingWsUrl = `ws://127.0.0.1:${port}/ws`;
+
+    try {
+      const alice = new TestWsClient(pingWsUrl);
+      await alice.waitForOpen();
+
+      alice.send({ type: "auth", id: "a_auth", payload: { token: tokenAlice } });
+      await alice.nextMessage();
+
+      // Wait across 4 ping intervals (200ms) with normal auto-pong
+      await new Promise((resolve) => setTimeout(resolve, 220));
+
+      expect(alice.ws.readyState).toBe(WebSocket.OPEN);
+      expect(pingApp.signaling.state.getUser(userAlice.userId)).toBeDefined();
+
+      alice.close();
+    } finally {
+      await pingApp.close();
+    }
+  });
 });

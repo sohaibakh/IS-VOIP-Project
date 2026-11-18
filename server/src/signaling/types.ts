@@ -16,4 +16,5 @@ export interface ActiveCall {
   callerRequestId: string;
   state: "ringing" | "in-call";
   createdAt: number;
+  ringTimer?: NodeJS.Timeout;
 }
