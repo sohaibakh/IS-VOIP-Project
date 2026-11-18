@@ -1,12 +1,121 @@
-// web client entry placeholder (Phase 1 Step 1 skeleton - no client code started yet)
-import {
-  SHARED_VERSION,
-  parseServerMessage,
-  type ClientMessage,
-  type ServerMessage
-} from "@securecall/shared";
+import "./style.css";
+import { api } from "./api.js";
+import { SignalingClient } from "./signaling.js";
+import { CallManager } from "./call.js";
+import { renderAuthView } from "./ui/auth.js";
+import { renderContactsView } from "./ui/contacts.js";
+import { renderCallView } from "./ui/call-view.js";
+import { renderIncomingOverlay } from "./ui/incoming-overlay.js";
 
-console.log("SecureCall Web Client skeleton loaded. Shared version:", SHARED_VERSION);
-export type { ClientMessage, ServerMessage };
-export { parseServerMessage };
+const appContainer = document.getElementById("app") as HTMLElement;
+const remoteAudio = document.getElementById("remote-audio") as HTMLAudioElement | null;
 
+// Initialize Signaling Client
+const signaling = new SignalingClient({
+  getToken: () => api.getToken()
+});
+
+// Initialize WebRTC Call Manager
+const callManager = new CallManager({
+  signaling,
+  audioElement: remoteAudio
+});
+
+let currentCleanups: (() => void)[] = [];
+let incomingOverlayCleanup: (() => void) | null = null;
+let currentStatusText = "";
+let currentStatusIsError = false;
+
+function clearCurrentView() {
+  for (const cleanup of currentCleanups) {
+    try {
+      cleanup();
+    } catch {
+      // Ignore cleanup error
+    }
+  }
+  currentCleanups = [];
+  appContainer.innerHTML = "";
+}
+
+function updateAppView() {
+  const isAuth = api.isAuthenticated();
+  const callState = callManager.getState();
+
+  // If not authenticated, always show auth screen
+  if (!isAuth) {
+    clearCurrentView();
+    renderAuthView(appContainer, {
+      onSuccess: () => {
+        signaling.connect();
+        updateAppView();
+      }
+    });
+    return;
+  }
+
+  // Handle incoming call overlay independently
+  if (callState === "ringing") {
+    if (!incomingOverlayCleanup) {
+      incomingOverlayCleanup = renderIncomingOverlay(document.body, callManager);
+    }
+  } else {
+    if (incomingOverlayCleanup) {
+      incomingOverlayCleanup();
+      incomingOverlayCleanup = null;
+    }
+  }
+
+  // Render main screen according to call state
+  if (callState === "calling" || callState === "connecting" || callState === "in-call" || callState === "ended") {
+    clearCurrentView();
+    const cleanupCall = renderCallView(appContainer, callManager, currentStatusText, currentStatusIsError);
+    currentCleanups.push(cleanupCall);
+  } else if (callState === "idle" || callState === "ringing") {
+    // Only re-render contacts view if we are not already showing it
+    if (!appContainer.querySelector(".contacts-header")) {
+      clearCurrentView();
+      renderContactsView(appContainer, {
+        onCallContact: (userId, username) => {
+          currentStatusText = "";
+          currentStatusIsError = false;
+          callManager.startCall(userId, username);
+        },
+        onLogout: () => {
+          callManager.hangup();
+          signaling.close();
+          api.clearSession();
+          updateAppView();
+        }
+      });
+    }
+  }
+}
+
+// Subscribe to Call Manager events
+callManager.onStateChange((state) => {
+  if (state === "idle") {
+    currentStatusText = "";
+    currentStatusIsError = false;
+  }
+  updateAppView();
+});
+
+callManager.onStatusMessage((text, isError) => {
+  currentStatusText = text;
+  currentStatusIsError = Boolean(isError);
+  const callState = callManager.getState();
+  if (callState === "calling" || callState === "connecting" || callState === "in-call" || callState === "ended") {
+    clearCurrentView();
+    const cleanupCall = renderCallView(appContainer, callManager, currentStatusText, currentStatusIsError);
+    currentCleanups.push(cleanupCall);
+  }
+});
+
+// If session exists from previous visit, connect signaling
+if (api.isAuthenticated()) {
+  signaling.connect();
+}
+
+// Initial render
+updateAppView();
