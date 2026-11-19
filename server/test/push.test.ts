@@ -1,0 +1,367 @@
+import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import type { FastifyInstance } from "fastify";
+import type { AddressInfo } from "node:net";
+import type Database from "better-sqlite3";
+import crypto from "node:crypto";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { WebSocket } from "ws";
+import jwt from "jsonwebtoken";
+import { buildApp } from "../src/app.js";
+import { loadConfig } from "../src/config.js";
+import { createDatabase, Repository } from "../src/db/index.js";
+import {
+  createPushSender,
+  FcmPushSender,
+  LogPushSender,
+  type IncomingCallPush,
+  type PushResult,
+  type PushSender
+} from "../src/push/index.js";
+
+/** Records every push and answers with a per-token result (default "sent"). */
+class FakePushSender implements PushSender {
+  public sent: Array<{ token: string; push: IncomingCallPush }> = [];
+  public results = new Map<string, PushResult>();
+
+  async sendIncomingCall(token: string, push: IncomingCallPush): Promise<PushResult> {
+    this.sent.push({ token, push });
+    return this.results.get(token) ?? "sent";
+  }
+}
+
+/** Minimal WebSocket test client with a message queue. */
+class Client {
+  ws: WebSocket;
+  private queue: any[] = [];
+  private waiters: Array<(msg: any) => void> = [];
+
+  constructor(url: string) {
+    this.ws = new WebSocket(url);
+    this.ws.on("message", (data) => {
+      const msg = JSON.parse(data.toString());
+      const waiter = this.waiters.shift();
+      if (waiter) waiter(msg);
+      else this.queue.push(msg);
+    });
+  }
+
+  open(): Promise<void> {
+    return new Promise((resolve, reject) => {
+      this.ws.once("open", () => resolve());
+      this.ws.once("error", reject);
+    });
+  }
+
+  next(timeoutMs = 2000): Promise<any> {
+    if (this.queue.length > 0) return Promise.resolve(this.queue.shift());
+    return new Promise((resolve, reject) => {
+      const waiter = (msg: any) => {
+        clearTimeout(timer);
+        resolve(msg);
+      };
+      const timer = setTimeout(() => {
+        this.waiters.splice(this.waiters.indexOf(waiter), 1);
+        reject(new Error("Timed out waiting for message"));
+      }, timeoutMs);
+      this.waiters.push(waiter);
+    });
+  }
+
+  /** Resolves true if nothing arrives within ms. */
+  async silentFor(ms: number): Promise<boolean> {
+    try {
+      await this.next(ms);
+      return false;
+    } catch {
+      return true;
+    }
+  }
+
+  send(msg: unknown): void {
+    this.ws.send(JSON.stringify(msg));
+  }
+}
+
+const JWT_SECRET = "push-test-secret-at-least-32-characters-long";
+const alice = { userId: "11111111-1111-4111-8111-111111111111", username: "alice" };
+const bob = { userId: "22222222-2222-4222-8222-222222222222", username: "bob" };
+const charlie = { userId: "33333333-3333-4333-8333-333333333333", username: "charlie" };
+
+describe("Push for offline callees (signaling)", () => {
+  let app: FastifyInstance;
+  let db: Database.Database;
+  let repo: Repository;
+  let fake: FakePushSender;
+  let wsUrl: string;
+  const clients: Client[] = [];
+
+  async function connect(user: { userId: string; username: string }): Promise<Client> {
+    const client = new Client(wsUrl);
+    clients.push(client);
+    await client.open();
+    client.send({ type: "auth", id: `auth_${user.username}`, payload: { token: jwt.sign(user, JWT_SECRET) } });
+    expect((await client.next()).type).toBe("auth-ok");
+    return client;
+  }
+
+  function addDevice(userId: string, token: string) {
+    repo.registerDevice({ id: crypto.randomUUID(), userId, platform: "android", token });
+  }
+
+  beforeEach(async () => {
+    db = createDatabase(":memory:");
+    repo = new Repository(db);
+    for (const [i, user] of [alice, bob, charlie].entries()) {
+      repo.createInviteCode(`INV_${i}`);
+      repo.registerUserWithInvite({ userId: user.userId, username: user.username, passwordHash: "x", inviteCode: `INV_${i}` });
+    }
+
+    fake = new FakePushSender();
+    app = await buildApp({
+      config: loadConfig({ JWT_SECRET, SQLITE_DB_PATH: ":memory:" }),
+      db,
+      pushSender: fake,
+      signalingRingTimeoutMs: 400
+    });
+    await app.listen({ port: 0, host: "127.0.0.1" });
+    wsUrl = `ws://127.0.0.1:${(app.server.address() as AddressInfo).port}/ws`;
+  });
+
+  afterEach(async () => {
+    for (const c of clients.splice(0)) c.ws.terminate();
+    await app.close();
+    db.close();
+  });
+
+  it("pushes to an offline callee's devices and delivers incoming-call when they connect", async () => {
+    addDevice(bob.userId, "bob-phone");
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+
+    a.send({ type: "call-request", id: "req_1", payload: { callId, calleeId: bob.userId } });
+
+    // Caller keeps ringing: no peer-offline
+    expect(await a.silentFor(150)).toBe(true);
+
+    expect(fake.sent).toHaveLength(1);
+    expect(fake.sent[0].token).toBe("bob-phone");
+    expect(fake.sent[0].push).toMatchObject({
+      type: "incoming_call",
+      callId,
+      fromUserId: alice.userId,
+      fromName: "alice"
+    });
+    expect(new Date(fake.sent[0].push.sentAt).toISOString()).toBe(fake.sent[0].push.sentAt);
+
+    // Bob's phone wakes up, connects and gets the call
+    const b = await connect(bob);
+    const incoming = await b.next();
+    expect(incoming.type).toBe("incoming-call");
+    expect(incoming.payload).toEqual({ callId, callerId: alice.userId, callerUsername: "alice" });
+
+    b.send({ type: "call-accept", id: "acc_1", payload: { callId } });
+    const accepted = await a.next();
+    expect(accepted.type).toBe("call-accepted");
+    expect(accepted.payload).toEqual({ callId, calleeId: bob.userId });
+  });
+
+  it("keeps the old peer-offline reply when the callee has no devices", async () => {
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+    a.send({ type: "call-request", id: "req_2", payload: { callId, calleeId: bob.userId } });
+
+    const reply = await a.next();
+    expect(reply).toEqual({
+      type: "peer-offline",
+      id: "req_2",
+      payload: { callId, peerId: bob.userId, reason: "callee-offline" }
+    });
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("falls back to peer-offline (echoing the request id) when no push is delivered", async () => {
+    addDevice(bob.userId, "flaky-phone");
+    fake.results.set("flaky-phone", "failed");
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+
+    a.send({ type: "call-request", id: "req_3", payload: { callId, calleeId: bob.userId } });
+    const reply = await a.next();
+    expect(reply.type).toBe("peer-offline");
+    expect(reply.id).toBe("req_3");
+
+    // Call was cleared: Alice can place a new call straight away
+    a.send({ type: "call-request", id: "req_4", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect((await a.next()).type).toBe("peer-offline");
+  });
+
+  it("deletes tokens FCM reports as unregistered and keeps the good ones", async () => {
+    addDevice(bob.userId, "dead-token");
+    addDevice(bob.userId, "live-token");
+    fake.results.set("dead-token", "unregistered");
+    const a = await connect(alice);
+
+    a.send({ type: "call-request", id: "req_5", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect(await a.silentFor(150)).toBe(true); // still ringing thanks to live-token
+
+    expect(fake.sent.map((s) => s.token).sort()).toEqual(["dead-token", "live-token"]);
+    expect(repo.getDevicesForUser(bob.userId).map((d) => d.token)).toEqual(["live-token"]);
+  });
+
+  it("times out an unanswered push call with call-rejected (timeout)", async () => {
+    addDevice(bob.userId, "bob-phone");
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+
+    a.send({ type: "call-request", id: "req_6", payload: { callId, calleeId: bob.userId } });
+    const reply = await a.next(2000);
+    expect(reply).toEqual({
+      type: "call-rejected",
+      id: "req_6",
+      payload: { callId, calleeId: bob.userId, reason: "timeout" }
+    });
+
+    // Bob connects after the timeout: no stale incoming-call
+    const b = await connect(bob);
+    expect(await b.silentFor(150)).toBe(true);
+  });
+
+  it("treats an offline callee who is already being rung as busy", async () => {
+    addDevice(bob.userId, "bob-phone");
+    const a = await connect(alice);
+    const c = await connect(charlie);
+
+    a.send({ type: "call-request", id: "req_7", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect(await a.silentFor(100)).toBe(true);
+
+    const callId = crypto.randomUUID();
+    c.send({ type: "call-request", id: "req_8", payload: { callId, calleeId: bob.userId } });
+    expect(await c.next()).toEqual({
+      type: "call-rejected",
+      id: "req_8",
+      payload: { callId, calleeId: bob.userId, reason: "busy" }
+    });
+    expect(fake.sent).toHaveLength(1);
+  });
+
+  it("does not push when the callee is online", async () => {
+    addDevice(bob.userId, "bob-phone");
+    const a = await connect(alice);
+    const b = await connect(bob);
+
+    a.send({ type: "call-request", id: "req_9", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect((await b.next()).type).toBe("incoming-call");
+    expect(fake.sent).toHaveLength(0);
+  });
+
+  it("caller hanging up while ringing cancels the pending call", async () => {
+    addDevice(bob.userId, "bob-phone");
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+
+    a.send({ type: "call-request", id: "req_10", payload: { callId, calleeId: bob.userId } });
+    expect(await a.silentFor(100)).toBe(true);
+    a.send({ type: "hangup", id: "hup_1", payload: { callId, reason: "user-ended" } });
+    await new Promise((r) => setTimeout(r, 50));
+
+    const b = await connect(bob);
+    expect(await b.silentFor(150)).toBe(true);
+  });
+});
+
+describe("FcmPushSender", () => {
+  const { privateKey, publicKey } = crypto.generateKeyPairSync("rsa", {
+    modulusLength: 2048,
+    privateKeyEncoding: { type: "pkcs8", format: "pem" },
+    publicKeyEncoding: { type: "spki", format: "pem" }
+  });
+  const account = { project_id: "securecall-test", client_email: "push@securecall-test.iam.gserviceaccount.com", private_key: privateKey };
+  const push: IncomingCallPush = {
+    type: "incoming_call",
+    callId: "d3b07384-d113-494a-b5e8-07e008a0d018",
+    fromUserId: alice.userId,
+    fromName: "alice",
+    sentAt: "2026-11-19T12:00:00.000Z"
+  };
+
+  /** Fake fetch: answers the OAuth call, then returns `fcmResponse` for FCM calls. */
+  function fakeFetch(fcmResponse: () => Response) {
+    const calls: Array<{ url: string; init: RequestInit }> = [];
+    const fn = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push({ url: String(url), init: init ?? {} });
+      if (String(url) === "https://oauth2.googleapis.com/token") {
+        return new Response(JSON.stringify({ access_token: "ya29.fake", expires_in: 3600 }), { status: 200 });
+      }
+      return fcmResponse();
+    }) as typeof fetch;
+    return { fn, calls };
+  }
+
+  it("gets an OAuth token with a signed service-account JWT and sends a data-only high-priority message", async () => {
+    const { fn, calls } = fakeFetch(() => new Response("{}", { status: 200 }));
+    const sender = new FcmPushSender(account, 45, fn);
+
+    expect(await sender.sendIncomingCall("device-token", push)).toBe("sent");
+
+    // 1. OAuth exchange with an RS256 assertion signed by the service account
+    const assertion = new URLSearchParams(calls[0].init.body as URLSearchParams).get("assertion")!;
+    const claims = jwt.verify(assertion, publicKey, { algorithms: ["RS256"] }) as jwt.JwtPayload;
+    expect(claims.iss).toBe(account.client_email);
+    expect(claims.aud).toBe("https://oauth2.googleapis.com/token");
+    expect(claims.scope).toBe("https://www.googleapis.com/auth/firebase.messaging");
+
+    // 2. FCM v1 send
+    expect(calls[1].url).toBe("https://fcm.googleapis.com/v1/projects/securecall-test/messages:send");
+    expect((calls[1].init.headers as Record<string, string>).authorization).toBe("Bearer ya29.fake");
+    expect(JSON.parse(calls[1].init.body as string)).toEqual({
+      message: {
+        token: "device-token",
+        data: { ...push },
+        android: { priority: "HIGH", ttl: "45s" }
+      }
+    });
+  });
+
+  it("reuses the access token for later sends", async () => {
+    const { fn, calls } = fakeFetch(() => new Response("{}", { status: 200 }));
+    const sender = new FcmPushSender(account, 45, fn);
+    await sender.sendIncomingCall("t1", push);
+    await sender.sendIncomingCall("t2", push);
+    expect(calls.filter((c) => c.url.includes("oauth2"))).toHaveLength(1);
+  });
+
+  it("maps 404 / UNREGISTERED to 'unregistered'", async () => {
+    const body = JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } });
+    const sender = new FcmPushSender(account, 45, fakeFetch(() => new Response(body, { status: 404 })).fn);
+    expect(await sender.sendIncomingCall("old-token", push)).toBe("unregistered");
+  });
+
+  it("maps other errors and network failures to 'failed' without throwing", async () => {
+    const serverError = new FcmPushSender(account, 45, fakeFetch(() => new Response("oops", { status: 500 })).fn);
+    expect(await serverError.sendIncomingCall("t", push)).toBe("failed");
+
+    const offline = new FcmPushSender(account, 45, (async () => {
+      throw new Error("network down");
+    }) as typeof fetch);
+    expect(await offline.sendIncomingCall("t", push)).toBe("failed");
+  });
+
+  it("fromFile rejects missing or malformed service-account files", () => {
+    expect(() => FcmPushSender.fromFile("/does/not/exist.json", 45)).toThrow(/cannot read/);
+
+    const bad = path.join(os.tmpdir(), `sc-bad-sa-${process.pid}.json`);
+    fs.writeFileSync(bad, JSON.stringify({ hello: "world" }));
+    try {
+      expect(() => FcmPushSender.fromFile(bad, 45)).toThrow(/not a Firebase service-account/);
+    } finally {
+      fs.unlinkSync(bad);
+    }
+  });
+
+  it("createPushSender uses the no-op log sender when FCM is not configured", () => {
+    const config = loadConfig({ JWT_SECRET, FCM_SERVICE_ACCOUNT_PATH: "" });
+    expect(createPushSender(config)).toBeInstanceOf(LogPushSender);
+  });
+});

@@ -10,6 +10,7 @@ import { contactsRoutes } from "./routes/contacts.js";
 import { invitesRoutes } from "./routes/invites.js";
 import { devicesRoutes } from "./routes/devices.js";
 import { SignalingServer } from "./signaling/index.js";
+import { createPushSender, PushNotifier, type PushSender } from "./push/index.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -23,6 +24,8 @@ export interface AppOptions {
   signalingAuthTimeoutMs?: number;
   signalingRingTimeoutMs?: number;
   signalingPingIntervalMs?: number;
+  /** Override how pushes are sent (tests pass a fake). */
+  pushSender?: PushSender;
 }
 
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
@@ -60,7 +63,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     config,
     authTimeoutMs: options.signalingAuthTimeoutMs,
     ringTimeoutMs: options.signalingRingTimeoutMs,
-    pingIntervalMs: options.signalingPingIntervalMs
+    pingIntervalMs: options.signalingPingIntervalMs,
+    pushNotifier: new PushNotifier(repo, options.pushSender ?? createPushSender(config))
   });
 
   app.decorate("signaling", signaling);

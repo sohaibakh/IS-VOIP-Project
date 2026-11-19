@@ -9,6 +9,7 @@ import {
 } from "@securecall/shared";
 import type { Config } from "../config.js";
 import { SignalingState } from "./state.js";
+import type { PushNotifier } from "../push/notifier.js";
 import type { AuthenticatedUser } from "./types.js";
 
 export interface SignalingServerOptions {
@@ -19,6 +20,8 @@ export interface SignalingServerOptions {
   ringTimeoutMs?: number;
   pingIntervalMs?: number;
   state?: SignalingState;
+  /** Wakes offline callees via push. Without it, offline callees get peer-offline. */
+  pushNotifier?: PushNotifier;
 }
 
 export class SignalingServer {
@@ -30,6 +33,7 @@ export class SignalingServer {
   private pingIntervalMs: number;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private clientMissedPongs = new WeakMap<WebSocket, number>();
+  private pushNotifier?: PushNotifier;
 
   constructor(options: SignalingServerOptions) {
     this.config = options.config;
@@ -37,6 +41,7 @@ export class SignalingServer {
     this.ringTimeoutMs = options.ringTimeoutMs ?? this.config.RING_TIMEOUT_MS;
     this.pingIntervalMs = options.pingIntervalMs ?? this.config.WS_PING_INTERVAL_MS;
     this.state = options.state ?? new SignalingState();
+    this.pushNotifier = options.pushNotifier;
 
     this.wss = new WebSocketServer({
       server: options.server,
@@ -159,6 +164,9 @@ export class SignalingServer {
             username: currentUser.username
           }
         });
+
+        // Woken up by a push? Deliver the call that is still ringing for us.
+        this.deliverPendingCall(currentUser);
         return;
       }
 
@@ -232,6 +240,27 @@ export class SignalingServer {
           }
 
           const callee = this.state.getUser(calleeId);
+
+          // Offline callee with a pending call already ringing (from a push) is busy too
+          if (!callee && this.state.getCallForUser(calleeId)) {
+            this.send(ws, {
+              type: "call-rejected",
+              id: msg.id,
+              payload: { callId, calleeId, reason: "busy" }
+            });
+            return;
+          }
+
+          // Offline callee with registered phones: keep ringing and send a push
+          if (!callee && this.pushNotifier?.hasDevices(calleeId)) {
+            this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
+            this.startRingTimer(callId);
+            this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId).catch((err) => {
+              console.error(`[Push] incoming-call push failed: ${err instanceof Error ? err.message : String(err)}`);
+            });
+            return;
+          }
+
           if (!callee) {
             this.send(ws, {
               type: "peer-offline",
@@ -261,44 +290,7 @@ export class SignalingServer {
 
           this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
 
-          const activeCall = this.state.getCall(callId);
-          if (activeCall) {
-            activeCall.ringTimer = setTimeout(() => {
-              const currentCall = this.state.getCall(callId);
-              if (currentCall && currentCall.state === "ringing") {
-                const callerReqId = currentCall.callerRequestId;
-                const callerId = currentCall.callerId;
-                const targetCalleeId = currentCall.calleeId;
-
-                this.state.removeCall(callId);
-
-                const callerUser = this.state.getUser(callerId);
-                if (callerUser) {
-                  this.send(callerUser.ws, {
-                    type: "call-rejected",
-                    id: callerReqId,
-                    payload: {
-                      callId,
-                      calleeId: targetCalleeId,
-                      reason: "timeout"
-                    }
-                  });
-                }
-
-                const calleeUser = this.state.getUser(targetCalleeId);
-                if (calleeUser) {
-                  this.send(calleeUser.ws, {
-                    type: "hangup",
-                    id: crypto.randomUUID(),
-                    payload: {
-                      callId,
-                      reason: "timeout"
-                    }
-                  });
-                }
-              }
-            }, this.ringTimeoutMs);
-          }
+          this.startRingTimer(callId);
 
           this.send(callee.ws, {
             type: "incoming-call",
@@ -610,6 +602,101 @@ export class SignalingServer {
 
     ws.on("close", cleanup);
     ws.on("error", cleanup);
+  }
+
+  /** Clears a still-ringing call after the ring timeout and tells both sides. */
+  private startRingTimer(callId: string): void {
+    const activeCall = this.state.getCall(callId);
+    if (activeCall) {
+      activeCall.ringTimer = setTimeout(() => {
+        const currentCall = this.state.getCall(callId);
+        if (currentCall && currentCall.state === "ringing") {
+          const callerReqId = currentCall.callerRequestId;
+          const callerId = currentCall.callerId;
+          const targetCalleeId = currentCall.calleeId;
+
+          this.state.removeCall(callId);
+
+          const callerUser = this.state.getUser(callerId);
+          if (callerUser) {
+            this.send(callerUser.ws, {
+              type: "call-rejected",
+              id: callerReqId,
+              payload: {
+                callId,
+                calleeId: targetCalleeId,
+                reason: "timeout"
+              }
+            });
+          }
+
+          const calleeUser = this.state.getUser(targetCalleeId);
+          if (calleeUser) {
+            this.send(calleeUser.ws, {
+              type: "hangup",
+              id: crypto.randomUUID(),
+              payload: {
+                callId,
+                reason: "timeout"
+              }
+            });
+          }
+        }
+      }, this.ringTimeoutMs);
+    }
+  }
+
+  /**
+   * Sends the incoming-call push. If no device accepted it (push not
+   * configured, all tokens dead, FCM down), fall back to telling the caller
+   * the callee is offline, exactly like before push existed.
+   */
+  private async pushIncomingCall(callId: string, callerId: string, callerUsername: string, calleeId: string): Promise<void> {
+    const call = this.state.getCall(callId);
+    if (!call || !this.pushNotifier) return;
+    const callerRequestId = call.callerRequestId;
+
+    const sent = await this.pushNotifier.notifyIncomingCall(calleeId, {
+      type: "incoming_call",
+      callId,
+      fromUserId: callerId,
+      fromName: callerUsername,
+      sentAt: new Date().toISOString()
+    });
+
+    // Still ringing, callee still not connected, and nobody got the push?
+    const current = this.state.getCall(callId);
+    if (sent === 0 && current?.state === "ringing" && !this.state.getUser(calleeId)) {
+      this.state.removeCall(callId);
+      const caller = this.state.getUser(callerId);
+      if (caller) {
+        this.send(caller.ws, {
+          type: "peer-offline",
+          id: callerRequestId,
+          payload: { callId, peerId: calleeId, reason: "callee-offline" }
+        });
+      }
+    }
+  }
+
+  /** If a call is ringing for this user (they were offline when called), send incoming-call now. */
+  private deliverPendingCall(user: AuthenticatedUser): void {
+    const call = this.state.getCallForUser(user.userId);
+    if (!call || call.state !== "ringing" || call.calleeId !== user.userId) return;
+
+    const caller = this.state.getUser(call.callerId);
+    if (!caller) return;
+
+    user.callId = call.callId;
+    this.send(user.ws, {
+      type: "incoming-call",
+      id: crypto.randomUUID(),
+      payload: {
+        callId: call.callId,
+        callerId: caller.userId,
+        callerUsername: caller.username
+      }
+    });
   }
 
   private startHeartbeat(): void {

@@ -36,7 +36,9 @@ const EnvSchema = z.object({
   RATE_LIMIT_MAX_AUTH: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute"),
   RING_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
-  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000)
+  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
+  // Path to the Firebase service-account JSON. Unset = push disabled (logs only).
+  FCM_SERVICE_ACCOUNT_PATH: z.preprocess((v) => (v === "" ? undefined : v), z.string().optional())
 });
 
 export type Config = z.infer<typeof EnvSchema>;
