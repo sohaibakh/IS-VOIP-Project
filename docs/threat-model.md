@@ -56,6 +56,7 @@ Honesty in security design requires clear identification of non-goals and struct
   - Account identities (User ID UUID, username).
   - Client IP addresses and connection timestamps.
   - Call graph metadata: who initiated a call to whom, call start times, acceptance/rejection status, and call termination timestamps.
+  - Push notification device tokens (FCM registration tokens) and the platform of each registered device, linked to the user account (see `docs/push.md`).
 - **Call Records:** While call audio is never recorded or accessible to the server, call metadata can be logged and audited by the server operator.
 
 ### 3.3 Signaling Server Compromise (Man-in-the-Middle)

@@ -64,3 +64,28 @@ export const ApiErrorResponseSchema = z.object({
   statusCode: z.number().int().optional()
 });
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
+
+// ==========================================
+// DEVICES (push notification tokens)
+// POST /api/devices, DELETE /api/devices/:id
+// ==========================================
+
+export const DevicePlatformSchema = z.enum(["android", "ios", "web"]);
+export type DevicePlatform = z.infer<typeof DevicePlatformSchema>;
+
+export const RegisterDeviceRequestSchema = z.object({
+  platform: DevicePlatformSchema,
+  // FCM registration token (opaque string issued by Firebase on the device)
+  token: z.string().trim().min(1, "Device token is required").max(4096, "Device token is too long")
+});
+export type RegisterDeviceRequest = z.infer<typeof RegisterDeviceRequestSchema>;
+
+export const RegisterDeviceResponseSchema = z.object({
+  id: z.string().uuid()
+});
+export type RegisterDeviceResponse = z.infer<typeof RegisterDeviceResponseSchema>;
+
+export const DeviceIdParamsSchema = z.object({
+  id: z.string().uuid("Device id must be a UUID")
+});
+export type DeviceIdParams = z.infer<typeof DeviceIdParamsSchema>;
