@@ -1,0 +1,29 @@
+# Code owners: GitHub requests a review from these people automatically
+# when a PR touches their folder. Later lines override earlier ones.
+#
+# Team roles:
+#   Person 1 (backend + project lead): @nosherwan537
+#   Person 2 (web client):             TODO: GitHub handle unknown
+#   Persons 3 and 4 (mobile):          TODO: GitHub handles unknown
+#
+# TODO: once Persons 2, 3 and 4 are added as repo collaborators, replace the
+# placeholders below with their real handles and uncomment the lines.
+# (Only @nosherwan537 and @sohaibakh have repo access today. Their mapping to
+# Persons 2-4 is not recorded here on purpose; do not guess.)
+
+# Backend, infrastructure and docs: Person 1
+/server/                 @nosherwan537
+/infra/                  @nosherwan537
+/docs/                   @nosherwan537
+
+# Web client: Person 2
+# /web/                  @PERSON_2_HANDLE
+# /packages/client-core/ @PERSON_2_HANDLE
+
+# Mobile app: Persons 3 and 4
+# /mobile/               @PERSON_3_HANDLE @PERSON_4_HANDLE
+
+# Shared contract: every client depends on these, so all four members own them.
+# TODO: add Persons 2, 3 and 4 here as well.
+/packages/shared/        @nosherwan537 @sohaibakh
+/docs/protocol.md        @nosherwan537 @sohaibakh
