@@ -1,4 +1,5 @@
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
 
@@ -28,7 +29,9 @@ function autoLoadEnv(): void {
 
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
-  HOST: z.string().default("127.0.0.1"),
+  // Interface to listen on. 127.0.0.1 = this machine only (safe default).
+  // 0.0.0.0 = every interface, so phones/laptops on the same LAN can connect.
+  HOST: z.string().trim().min(1, "HOST must not be empty").default("127.0.0.1"),
   PORT: z.coerce.number().int().positive().default(3000),
   JWT_SECRET: z.string().min(1, "JWT_SECRET must be at least 1 character"),
   JWT_EXPIRES_IN: z.string().default("1h"),
@@ -56,4 +59,20 @@ export function loadConfig(envOverrides?: Partial<Record<string, string>>): Conf
   }
 
   return parsed.data;
+}
+
+/**
+ * IPv4 addresses of this machine on the local network (e.g. 192.168.1.20).
+ * Used to print "connect from your phone at http://<ip>:<port>" on startup.
+ */
+export function getLanAddresses(): string[] {
+  const addresses: string[] = [];
+  for (const iface of Object.values(os.networkInterfaces())) {
+    for (const addr of iface ?? []) {
+      if (addr.family === "IPv4" && !addr.internal) {
+        addresses.push(addr.address);
+      }
+    }
+  }
+  return addresses;
 }
