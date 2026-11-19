@@ -6,7 +6,8 @@ import {
   ContactSchema,
   ContactsListResponseSchema,
   AddContactRequestSchema,
-  CreateInviteResponseSchema
+  CreateInviteResponseSchema,
+  IceConfigResponseSchema
 } from "../src/index.js";
 
 describe("REST Request & Response Schemas", () => {
@@ -129,6 +130,25 @@ describe("REST Request & Response Schemas", () => {
     it("validates invite response", () => {
       const res = { code: "INVITE_12345" };
       expect(CreateInviteResponseSchema.parse(res)).toEqual(res);
+    });
+  });
+
+  describe("IceConfigResponseSchema", () => {
+    it("accepts STUN-only and STUN + TURN configs", () => {
+      expect(IceConfigResponseSchema.parse({ iceServers: [] })).toEqual({ iceServers: [] });
+
+      const config = {
+        iceServers: [
+          { urls: ["stun:192.168.1.20:3478"] },
+          { urls: ["turn:192.168.1.20:3478?transport=udp"], username: "user", credential: "pass" }
+        ]
+      };
+      expect(IceConfigResponseSchema.parse(config)).toEqual(config);
+    });
+
+    it("rejects non-STUN/TURN URLs and empty url lists", () => {
+      expect(() => IceConfigResponseSchema.parse({ iceServers: [{ urls: ["http://example.com"] }] })).toThrow();
+      expect(() => IceConfigResponseSchema.parse({ iceServers: [{ urls: [] }] })).toThrow();
     });
   });
 });

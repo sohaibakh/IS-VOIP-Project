@@ -8,6 +8,7 @@ import { registerRateLimit } from "./plugins/rate-limit.js";
 import { authRoutes } from "./routes/auth.js";
 import { contactsRoutes } from "./routes/contacts.js";
 import { invitesRoutes } from "./routes/invites.js";
+import { iceConfigRoutes } from "./routes/ice-config.js";
 import { SignalingServer } from "./signaling/index.js";
 
 declare module "fastify" {
@@ -47,6 +48,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       await apiScope.register(authRoutes(repo, config), { prefix: "/auth" });
       await apiScope.register(contactsRoutes(repo), { prefix: "/contacts" });
       await apiScope.register(invitesRoutes(repo), { prefix: "/invites" });
+      await apiScope.register(iceConfigRoutes(config), { prefix: "/ice-config" });
     },
     { prefix: "/api" }
   );
