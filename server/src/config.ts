@@ -52,13 +52,15 @@ const EnvSchema = z.object({
   RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute"),
   RING_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
   WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
-
   // STUN/TURN servers handed to clients by GET /api/ice-config.
   // Must match infra/turnserver.conf (static long-term credentials).
   STUN_URLS: urlList(/^stuns?:/, "STUN_URLS entries must start with stun: or stuns:"),
   TURN_URLS: urlList(/^turns?:/, "TURN_URLS entries must start with turn: or turns:"),
   TURN_USERNAME: optionalString,
-  TURN_CREDENTIAL: optionalString
+  TURN_CREDENTIAL: optionalString,
+
+  // Path to the Firebase service-account JSON. Unset = push disabled (logs only).
+  FCM_SERVICE_ACCOUNT_PATH: optionalString
 }).refine(
   (env) => env.TURN_URLS.length === 0 || (env.TURN_USERNAME && env.TURN_CREDENTIAL),
   { message: "TURN_USERNAME and TURN_CREDENTIAL are required when TURN_URLS is set", path: ["TURN_URLS"] }

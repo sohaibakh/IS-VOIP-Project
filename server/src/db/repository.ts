@@ -146,6 +146,11 @@ export class Repository {
     return this.db.prepare("SELECT * FROM devices WHERE user_id = ? ORDER BY created_at ASC").all(userId) as DeviceRecord[];
   }
 
+  /** Used when FCM reports a token as no longer valid. */
+  deleteDeviceByToken(token: string): void {
+    this.db.prepare("DELETE FROM devices WHERE token = ?").run(token);
+  }
+
   /** Deletes a device only if it belongs to the user. Returns false otherwise. */
   deleteDeviceForUser(id: string, userId: string): boolean {
     const result = this.db.prepare("DELETE FROM devices WHERE id = ? AND user_id = ?").run(id, userId);

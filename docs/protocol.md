@@ -582,6 +582,13 @@ Caller (Alice)            Signaling Server            Callee (Bob - Offline)
 3. Server directly replies with `peer-offline`, echoing Alice's request `id: "c_req_3"`.
 4. Alice transitions UI to "User unavailable / offline".
 
+**Exception: callee has registered push devices** (see [`push.md`](./push.md)). If Bob is offline but has at least one device registered via `POST /api/devices`, the server does **not** reply `peer-offline` straight away. Instead it:
+1. creates the call in the `"ringing"` state (the ring timeout applies as usual) and sends an `incoming_call` push to Bob's devices;
+2. when Bob connects and authenticates within the ring timeout, sends him `incoming-call` right after `auth-ok`. The flow then continues exactly as in Sequence 1 or 2;
+3. if the push could not be delivered to any device, removes the call and replies `peer-offline` (echoing Alice's request `id`), as above.
+
+While such a call is ringing, other callers trying Bob get `call-rejected` with `reason: "busy"`. No message schemas change.
+
 ---
 
 ### 4.5 Sequence 5: Hangup (Mid-Call or Active Call Termination)

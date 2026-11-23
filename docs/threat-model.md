@@ -57,6 +57,7 @@ Honesty in security design requires clear identification of non-goals and struct
   - Client IP addresses and connection timestamps.
   - Call graph metadata: who initiated a call to whom, call start times, acceptance/rejection status, and call termination timestamps.
   - Push notification device tokens (FCM registration tokens) and the platform of each registered device, linked to the user account (see `docs/push.md`).
+- **Google (Firebase Cloud Messaging) sees push metadata:** when a callee is offline, the incoming-call push travels through Google's servers. Google can see that a push was sent to that device, when, and its contents: the caller's username and user ID and the call ID. Push payloads are not end-to-end encrypted. Call audio never goes through FCM.
 - **Call Records:** While call audio is never recorded or accessible to the server, call metadata can be logged and audited by the server operator.
 
 ### 3.3 Signaling Server Compromise (Man-in-the-Middle)

@@ -34,3 +34,66 @@ Call this on logout. Responses:
 ## 2. What the server stores
 
 Table `devices` (migration `002_devices`): `id`, `user_id` (FK → users, cascade delete), `platform`, `token` (unique), `created_at`. See `docs/threat-model.md` §3.2 for what this means for privacy.
+
+## 3. Incoming-call push
+
+> **To be confirmed with Person 4 (mobile notifications)** before the Android app relies on it.
+
+When a `call-request` targets a user who is **not connected** to signaling but has at least one registered device, the server sends an FCM **data-only, high-priority** message to each of their devices:
+
+```json
+{
+  "message": {
+    "token": "<device token>",
+    "data": {
+      "type": "incoming_call",
+      "callId": "d3b07384-d113-494a-b5e8-07e008a0d018",
+      "fromUserId": "11111111-1111-4111-8111-111111111111",
+      "fromName": "alice",
+      "sentAt": "2026-11-19T12:00:00.000Z"
+    },
+    "android": { "priority": "HIGH", "ttl": "45s" }
+  }
+}
+```
+
+| Field | Meaning |
+|---|---|
+| `type` | Always `"incoming_call"` for now |
+| `callId` | Same `callId` the caller used in `call-request` |
+| `fromUserId` | Caller's user UUID |
+| `fromName` | Caller's username (for the notification text) |
+| `sentAt` | ISO 8601 time the server sent the push. Ignore pushes older than the ring timeout. |
+
+- **Data-only** (no `notification` block): the app decides how to show the call (e.g. a full-screen incoming-call UI). FCM data values are always strings.
+- `ttl` equals the ring timeout (`RING_TIMEOUT_MS`), so FCM drops the push if the phone can't be reached before the call stops ringing.
+- iOS is not supported yet (it would need APNs-specific fields).
+
+### What the mobile app does on receiving it
+
+1. Show the incoming-call UI.
+2. Connect to `/ws` and send `auth` as usual.
+3. Right after `auth-ok`, the server sends the normal **`incoming-call`** message for the still-ringing call. From here the flow is identical to an online callee (`call-accept` / `call-reject`).
+4. If the call already ended (caller hung up, or the ring timeout passed), no `incoming-call` arrives. The app should then dismiss its UI.
+
+## 4. What the caller sees
+
+| Situation | Caller receives |
+|---|---|
+| Callee offline, **no** registered devices | `peer-offline` immediately (unchanged) |
+| Callee offline, push accepted by ≥1 device | nothing yet: the call stays **ringing**, then the normal `call-accepted` / `call-rejected` (`declined`), or `call-rejected` with `reason: "timeout"` after `RING_TIMEOUT_MS` |
+| Callee offline, push failed for every device (FCM not configured, all tokens dead, FCM unreachable) | `peer-offline` (echoing the `call-request` id), same as before push existed |
+| Someone else calls the same offline callee while it is ringing | `call-rejected` with `reason: "busy"` |
+
+The caller's UI needs no changes: it already shows "Calling…" until one of these messages arrives.
+
+## 5. Server configuration
+
+| Env var | Meaning |
+|---|---|
+| `FCM_SERVICE_ACCOUNT_PATH` | Path to the Firebase service-account JSON (Firebase console → Project settings → Service accounts → Generate new private key). **Unset = push disabled**: the server logs instead of sending, and callers get `peer-offline` as before. |
+
+- **Never commit the service-account file.** `.gitignore` excludes `*firebase-adminsdk*.json`, `*service-account*.json` and `secrets/`. Keep it outside the repo if possible.
+- The server talks to FCM HTTP v1 directly: it signs a JWT with the service account key (`jsonwebtoken`, already a dependency), exchanges it for an OAuth access token at `oauth2.googleapis.com`, and POSTs to `fcm.googleapis.com/v1/projects/<project_id>/messages:send`. No Firebase SDK and no new dependency.
+- Tokens that FCM reports as `UNREGISTERED` (HTTP 404) are deleted from `devices` automatically.
+- Code: `server/src/push/` (`PushSender` interface, `FcmPushSender`, `LogPushSender`, `PushNotifier`). Tests inject a fake sender via `buildApp({ pushSender })`.
