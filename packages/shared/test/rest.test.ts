@@ -7,7 +7,13 @@ import {
   ContactsListResponseSchema,
   AddContactRequestSchema,
   CreateInviteResponseSchema,
+<<<<<<< HEAD
   IceConfigResponseSchema
+=======
+  RegisterDeviceRequestSchema,
+  RegisterDeviceResponseSchema,
+  DeviceIdParamsSchema
+>>>>>>> origin/feat/server-devices
 } from "../src/index.js";
 
 describe("REST Request & Response Schemas", () => {
@@ -149,6 +155,32 @@ describe("REST Request & Response Schemas", () => {
     it("rejects non-STUN/TURN URLs and empty url lists", () => {
       expect(() => IceConfigResponseSchema.parse({ iceServers: [{ urls: ["http://example.com"] }] })).toThrow();
       expect(() => IceConfigResponseSchema.parse({ iceServers: [{ urls: [] }] })).toThrow();
+    });
+  });
+
+  describe("Device schemas", () => {
+    it("accepts android, ios and web devices and trims the token", () => {
+      for (const platform of ["android", "ios", "web"]) {
+        expect(RegisterDeviceRequestSchema.parse({ platform, token: "  fcm-token  " })).toEqual({
+          platform,
+          token: "fcm-token"
+        });
+      }
+    });
+
+    it("rejects unknown platforms and empty or oversized tokens", () => {
+      expect(() => RegisterDeviceRequestSchema.parse({ platform: "windows", token: "t" })).toThrow();
+      expect(() => RegisterDeviceRequestSchema.parse({ platform: "android", token: "   " })).toThrow();
+      expect(() => RegisterDeviceRequestSchema.parse({ platform: "android", token: "x".repeat(4097) })).toThrow();
+    });
+
+    it("requires UUIDs for device ids", () => {
+      const id = "44444444-4444-4444-8444-444444444444";
+      expect(RegisterDeviceResponseSchema.parse({ id })).toEqual({ id });
+      expect(DeviceIdParamsSchema.parse({ id })).toEqual({ id });
+      expect(() => DeviceIdParamsSchema.parse({ id: "1" })).toThrow();
+    });
+  });
     });
   });
 });

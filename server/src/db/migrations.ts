@@ -41,6 +41,25 @@ export const migrations: Migration[] = [
         CREATE INDEX IF NOT EXISTS idx_contacts_contact_id ON contacts(contact_id);
       `);
     }
+  },
+  {
+    id: 2,
+    name: "002_devices",
+    up: (db: Database.Database) => {
+      // Push notification tokens (one row per app install / browser).
+      // A token belongs to exactly one user: re-registering it moves it.
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS devices (
+          id TEXT PRIMARY KEY,
+          user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+          platform TEXT NOT NULL CHECK (platform IN ('android', 'ios', 'web')),
+          token TEXT NOT NULL UNIQUE,
+          created_at TEXT NOT NULL
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_devices_user_id ON devices(user_id);
+      `);
+    }
   }
 ];
 

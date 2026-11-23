@@ -9,6 +9,7 @@ import { authRoutes } from "./routes/auth.js";
 import { contactsRoutes } from "./routes/contacts.js";
 import { invitesRoutes } from "./routes/invites.js";
 import { iceConfigRoutes } from "./routes/ice-config.js";
+import { devicesRoutes } from "./routes/devices.js";
 import { SignalingServer } from "./signaling/index.js";
 
 declare module "fastify" {
@@ -49,6 +50,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       await apiScope.register(contactsRoutes(repo), { prefix: "/contacts" });
       await apiScope.register(invitesRoutes(repo), { prefix: "/invites" });
       await apiScope.register(iceConfigRoutes(config), { prefix: "/ice-config" });
+      await apiScope.register(devicesRoutes(repo, config), { prefix: "/devices" });
     },
     { prefix: "/api" }
   );
