@@ -178,6 +178,4 @@ describe("REST Request & Response Schemas", () => {
       expect(() => DeviceIdParamsSchema.parse({ id: "1" })).toThrow();
     });
   });
-    });
-  });
 });
