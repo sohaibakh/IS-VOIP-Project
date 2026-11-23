@@ -64,3 +64,23 @@ export const ApiErrorResponseSchema = z.object({
   statusCode: z.number().int().optional()
 });
 export type ApiErrorResponse = z.infer<typeof ApiErrorResponseSchema>;
+
+// ==========================================
+// ICE SERVER CONFIG (GET /api/ice-config)
+// ==========================================
+
+/**
+ * One STUN or TURN server, in the same shape as WebRTC's RTCIceServer,
+ * so clients can pass it straight to `new RTCPeerConnection({ iceServers })`.
+ */
+export const IceServerSchema = z.object({
+  urls: z.array(z.string().regex(/^(stun|stuns|turn|turns):/, "Must be a stun:, stuns:, turn: or turns: URL")).min(1),
+  username: z.string().min(1).optional(),
+  credential: z.string().min(1).optional()
+});
+export type IceServer = z.infer<typeof IceServerSchema>;
+
+export const IceConfigResponseSchema = z.object({
+  iceServers: z.array(IceServerSchema)
+});
+export type IceConfigResponse = z.infer<typeof IceConfigResponseSchema>;

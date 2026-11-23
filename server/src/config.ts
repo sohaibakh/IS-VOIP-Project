@@ -27,6 +27,18 @@ function autoLoadEnv(): void {
   }
 }
 
+// "stun:a:3478, stun:b:3478" -> ["stun:a:3478", "stun:b:3478"]; unset or "" -> []
+function urlList(prefix: RegExp, message: string) {
+  return z
+    .string()
+    .default("")
+    .transform((value) => value.split(",").map((url) => url.trim()).filter((url) => url.length > 0))
+    .pipe(z.array(z.string().regex(prefix, message)));
+}
+
+// Treat "" the same as "not set"
+const optionalString = z.preprocess((v) => (v === "" ? undefined : v), z.string().optional());
+
 const EnvSchema = z.object({
   NODE_ENV: z.enum(["development", "test", "production"]).default("development"),
   // Interface to listen on. 127.0.0.1 = this machine only (safe default).
@@ -39,8 +51,18 @@ const EnvSchema = z.object({
   RATE_LIMIT_MAX_AUTH: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute"),
   RING_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
-  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000)
-});
+  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
+
+  // STUN/TURN servers handed to clients by GET /api/ice-config.
+  // Must match infra/turnserver.conf (static long-term credentials).
+  STUN_URLS: urlList(/^stuns?:/, "STUN_URLS entries must start with stun: or stuns:"),
+  TURN_URLS: urlList(/^turns?:/, "TURN_URLS entries must start with turn: or turns:"),
+  TURN_USERNAME: optionalString,
+  TURN_CREDENTIAL: optionalString
+}).refine(
+  (env) => env.TURN_URLS.length === 0 || (env.TURN_USERNAME && env.TURN_CREDENTIAL),
+  { message: "TURN_USERNAME and TURN_CREDENTIAL are required when TURN_URLS is set", path: ["TURN_URLS"] }
+);
 
 export type Config = z.infer<typeof EnvSchema>;
 
