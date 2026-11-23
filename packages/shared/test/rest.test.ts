@@ -7,13 +7,10 @@ import {
   ContactsListResponseSchema,
   AddContactRequestSchema,
   CreateInviteResponseSchema,
-<<<<<<< HEAD
-  IceConfigResponseSchema
-=======
+  IceConfigResponseSchema,
   RegisterDeviceRequestSchema,
   RegisterDeviceResponseSchema,
   DeviceIdParamsSchema
->>>>>>> origin/feat/server-devices
 } from "../src/index.js";
 
 describe("REST Request & Response Schemas", () => {
