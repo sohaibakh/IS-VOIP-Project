@@ -147,6 +147,45 @@ Open two browser instances with independent cookie and session storage jars:
 
 ---
 
+## Testing on a LAN
+
+By default the server listens on `127.0.0.1`, so only your own machine can reach it. To test with a phone or a second laptop on the same Wi-Fi:
+
+### 1. Find your laptop's LAN IP
+
+| OS | Command | Look for |
+|---|---|---|
+| macOS | `ipconfig getifaddr en0` | e.g. `192.168.1.20` |
+| Linux | `ip -4 addr show` or `hostname -I` | the `192.168.x.x` / `10.x.x.x` address |
+| Windows | `ipconfig` | "IPv4 Address" under your Wi-Fi adapter |
+
+The server also prints its LAN addresses on startup when `HOST=0.0.0.0`.
+
+### 2. Make the server listen on all interfaces
+
+In `.env`:
+```bash
+HOST=0.0.0.0
+```
+Restart the server (`pnpm --filter server dev`). It now accepts connections from other devices at `http://<lan-ip>:3000` (REST) and `ws://<lan-ip>:3000/ws` (signaling). Your OS firewall may ask whether to allow incoming connections on port 3000: allow it on private networks only.
+
+### 3. Point the other device at your laptop
+
+- **Mobile app / other native clients:** use `http://<lan-ip>:3000` as the server URL.
+- **Web client on another device:** open `http://<lan-ip>:5173`. The Vite dev server already listens on all interfaces and proxies `/api` and `/ws` to the server on the same laptop, so CORS is not involved. (For the web client alone you don't even need `HOST=0.0.0.0`, because the proxy reaches the server through `127.0.0.1`.)
+  - **Microphone caveat:** browsers only allow microphone access on `https://` or `localhost`. On `http://<lan-ip>:5173` the call will fail to get the mic. For testing, in Chrome open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<lan-ip>:5173`, and relaunch.
+- **CORS:** the server currently allows any origin (`origin: true`), which is fine for local testing. It must be restricted to known origins before any deployment.
+
+### 4. Campus Wi-Fi won't work, use a hotspot
+
+University and public Wi-Fi networks usually enable **client isolation**: devices on the same network can't talk to each other, so your phone never reaches your laptop even with the right IP. Use a **phone hotspot** (or a home router) instead: connect the laptop and the other device to the hotspot, then re-check the laptop's IP, because it changes per network.
+
+### Security note
+
+With `HOST=0.0.0.0`, REST and signaling run over plain `http://` and `ws://`, so anyone on the same network can read JWTs and signaling messages (see `docs/threat-model.md` §3.1). Audio stays encrypted with DTLS-SRTP. Only do this on networks you trust, and switch back to `127.0.0.1` afterwards.
+
+---
+
 ## Documentation Links
 
 - [Signaling Protocol Specification](file:///docs/protocol.md)

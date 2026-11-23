@@ -1,5 +1,5 @@
 import { buildApp } from "./app.js";
-import { loadConfig } from "./config.js";
+import { getLanAddresses, loadConfig } from "./config.js";
 
 async function main() {
   try {
@@ -12,6 +12,11 @@ async function main() {
     });
 
     console.log(`[SecureCall Server] REST API listening on http://${config.HOST}:${config.PORT}`);
+    if (config.HOST === "0.0.0.0") {
+      for (const ip of getLanAddresses()) {
+        console.log(`[SecureCall Server] Reachable on your LAN at http://${ip}:${config.PORT}`);
+      }
+    }
   } catch (err: unknown) {
     const message = err instanceof Error ? err.message : String(err);
     console.error(`[SecureCall Server] Startup failed: ${message}`);
