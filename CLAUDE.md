@@ -65,6 +65,15 @@ Do not create `mobile/`. Keep `packages/shared` importable from both `server` an
 - **Be honest in docs.** `threat-model.md` must state that the server can see who calls whom and when, and that traffic is private, not anonymous.
 - **Keep it lean.** No features beyond the Phase 1 scope.
 
+## Git workflow (applies to everyone, humans and AI agents)
+
+- **Never push to `main`.** All changes go through a pull request into `main`.
+- **One task per branch**, created from the latest `origin/main`, named `feat/<area>-<what>` (e.g. `feat/server-ice-config`, `feat/web-call-ui`). Use `fix/<area>-<what>` for bug fixes.
+- **A PR needs at least one approving review** from another member before merging. See `.github/CODEOWNERS` for who owns which folder.
+- **`pnpm -r test` and `pnpm -r typecheck` must pass** before opening a PR (CI runs both on every PR). On a clean checkout, build the shared package first: `pnpm --filter @securecall/shared build`.
+- **Changes to `packages/shared` or `docs/protocol.md` need approval from all four members**, because every client depends on them. Say so at the top of the PR description.
+- Do not merge your own PR.
+
 ## Protocol outline (to be finalized in docs/protocol.md)
 
 Client to server: `auth`, `call-request`, `call-accept`, `call-reject`, `offer`, `answer`, `ice-candidate`, `hangup`.
@@ -75,6 +84,7 @@ Every message has: `type`, `id` (for correlation), and a typed payload. Define e
 ## Commands (fill in as they are created)
 
 - Install: `pnpm install`
+- Build shared package (needed once after install, and after changing it): `pnpm --filter @securecall/shared build`
 - Run server: `pnpm --filter server dev`
 - Run web: `pnpm --filter web dev`
 - Test: `pnpm -r test`
