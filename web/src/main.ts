@@ -1,7 +1,7 @@
 import "./style.css";
+import { createCallManager, createSignalingClient } from "@securecall/client-core";
 import { api } from "./api.js";
-import { SignalingClient } from "./signaling.js";
-import { CallManager } from "./call.js";
+import * as platform from "./platform.js";
 import { renderAuthView } from "./ui/auth.js";
 import { renderContactsView } from "./ui/contacts.js";
 import { renderCallView } from "./ui/call-view.js";
@@ -11,14 +11,22 @@ const appContainer = document.getElementById("app") as HTMLElement;
 const remoteAudio = document.getElementById("remote-audio") as HTMLAudioElement | null;
 
 // Initialize Signaling Client
-const signaling = new SignalingClient({
+const signaling = createSignalingClient({
+  url: platform.signalingUrl(),
+  WebSocket,
+  generateId: platform.generateId,
+  decodeText: platform.decodeText,
   getToken: () => api.getToken()
 });
 
 // Initialize WebRTC Call Manager
-const callManager = new CallManager({
+const callManager = createCallManager({
   signaling,
-  audioElement: remoteAudio
+  iceServers: platform.resolveIceServers(),
+  getUserMedia: platform.createGetUserMedia(),
+  createPeerConnection: platform.createPeerConnection,
+  generateId: platform.generateId,
+  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
 });
 
 let currentCleanups: (() => void)[] = [];

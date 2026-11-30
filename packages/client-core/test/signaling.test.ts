@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { SignalingClient } from "../src/signaling.js";
+import { createSignalingClient } from "../src/index.js";
 
 class MockWebSocket {
   public static instances: MockWebSocket[] = [];
@@ -53,10 +53,11 @@ describe("SignalingClient", () => {
   });
 
   it("authenticates with token immediately on connection open", async () => {
-    const client = new SignalingClient({
+    const client = createSignalingClient({
       url: "ws://localhost/ws",
       getToken: () => "valid-mock-token",
-      WebSocketClass: MockWebSocket as any
+      WebSocket: MockWebSocket,
+      generateId: () => crypto.randomUUID()
     });
 
     client.connect();
@@ -87,10 +88,11 @@ describe("SignalingClient", () => {
   });
 
   it("correlates request/response by id", async () => {
-    const client = new SignalingClient({
+    const client = createSignalingClient({
       url: "ws://localhost/ws",
       getToken: () => null,
-      WebSocketClass: MockWebSocket as any
+      WebSocket: MockWebSocket,
+      generateId: () => crypto.randomUUID()
     });
 
     client.connect();
@@ -125,10 +127,11 @@ describe("SignalingClient", () => {
   });
 
   it("validates incoming messages and ignores malformed ones", () => {
-    const client = new SignalingClient({
+    const client = createSignalingClient({
       url: "ws://localhost/ws",
       getToken: () => null,
-      WebSocketClass: MockWebSocket as any
+      WebSocket: MockWebSocket,
+      generateId: () => crypto.randomUUID()
     });
 
     client.connect();
@@ -163,13 +166,14 @@ describe("SignalingClient", () => {
   });
 
   it("reconnects with backoff on unexpected close", () => {
-    const client = new SignalingClient({
+    const client = createSignalingClient({
       url: "ws://localhost/ws",
       getToken: () => null,
       autoReconnect: true,
       initialDelayMs: 500,
       backoffFactor: 2,
-      WebSocketClass: MockWebSocket as any
+      WebSocket: MockWebSocket,
+      generateId: () => crypto.randomUUID()
     });
 
     client.connect();

@@ -2,6 +2,15 @@ import {
   type IceCandidateInit
 } from "@securecall/shared";
 import type { SignalingClient } from "./signaling.js";
+import type {
+  CreatePeerConnection,
+  GenerateId,
+  GetUserMedia,
+  IceServerConfig,
+  MediaStreamLike,
+  PeerConnectionLike,
+  RemoteAudioOutput
+} from "./platform.js";
 
 export type CallState = "idle" | "calling" | "ringing" | "connecting" | "in-call" | "ended";
 
@@ -14,29 +23,45 @@ export interface CallContext {
   endedReason?: string;
 }
 
-export interface CallManagerOptions {
-  signaling: SignalingClient;
-  iceServers?: RTCIceServer[];
-  getUserMedia?: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-  createPeerConnection?: (config: RTCConfiguration) => RTCPeerConnection;
-  audioElement?: HTMLAudioElement | null;
+/** The part of the signaling client a call needs. */
+export type CallSignaling = Pick<
+  SignalingClient,
+  | "on"
+  | "sendCallRequest"
+  | "sendCallAccept"
+  | "sendCallReject"
+  | "sendOffer"
+  | "sendAnswer"
+  | "sendIceCandidate"
+  | "sendHangup"
+>;
+
+export interface CallManagerDeps {
+  signaling: CallSignaling;
+  /** STUN/TURN servers for every call. */
+  iceServers: IceServerConfig[];
+  getUserMedia: GetUserMedia;
+  createPeerConnection: CreatePeerConnection;
+  generateId: GenerateId;
+  remoteAudio?: RemoteAudioOutput;
 }
 
 export type StateChangeListener = (state: CallState, context: CallContext | null) => void;
 export type StatusMessageListener = (statusText: string, isError?: boolean) => void;
 
 export class CallManager {
-  private signaling: SignalingClient;
-  private iceServers: RTCIceServer[];
-  private getUserMediaFn: (constraints: MediaStreamConstraints) => Promise<MediaStream>;
-  private createPeerConnectionFn: (config: RTCConfiguration) => RTCPeerConnection;
-  private audioElement: HTMLAudioElement | null = null;
+  private signaling: CallSignaling;
+  private iceServers: IceServerConfig[];
+  private getUserMediaFn: GetUserMedia;
+  private createPeerConnectionFn: CreatePeerConnection;
+  private generateId: GenerateId;
+  private remoteAudio?: RemoteAudioOutput;
 
   private state: CallState = "idle";
   private context: CallContext | null = null;
 
-  private localStream: MediaStream | null = null;
-  private pc: RTCPeerConnection | null = null;
+  private localStream: MediaStreamLike | null = null;
+  private pc: PeerConnectionLike | null = null;
   private pendingIceCandidates: IceCandidateInit[] = [];
   private isMutedState = false;
 
@@ -44,57 +69,14 @@ export class CallManager {
   private statusListeners = new Set<StatusMessageListener>();
   private unsubscribeSignaling: (() => void)[] = [];
 
-  constructor(options: CallManagerOptions) {
+  constructor(options: CallManagerDeps) {
     this.signaling = options.signaling;
-
-    // Use provided iceServers or parse from env, fallback to local coturn
-    if (options.iceServers) {
-      this.iceServers = options.iceServers;
-    } else {
-      this.iceServers = this.resolveIceServers();
-    }
-
-    this.getUserMediaFn =
-      options.getUserMedia ??
-      (typeof navigator !== "undefined" && navigator.mediaDevices
-        ? navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices)
-        : async () => {
-            throw new Error("getUserMedia is not available");
-          });
-
-    this.createPeerConnectionFn =
-      options.createPeerConnection ??
-      ((config: RTCConfiguration) => {
-        if (typeof RTCPeerConnection !== "undefined") {
-          return new RTCPeerConnection(config);
-        }
-        throw new Error("RTCPeerConnection is not available");
-      });
-
-    this.audioElement = options.audioElement ?? null;
+    this.iceServers = options.iceServers;
+    this.getUserMediaFn = options.getUserMedia;
+    this.createPeerConnectionFn = options.createPeerConnection;
+    this.generateId = options.generateId;
+    this.remoteAudio = options.remoteAudio;
     this.setupSignalingListeners();
-  }
-
-  private resolveIceServers(): RTCIceServer[] {
-    const defaultServers: RTCIceServer[] = [
-      { urls: "stun:localhost:3478" },
-      {
-        urls: "turn:localhost:3478",
-        username: "securecall_user",
-        credential: "securecall_local_secret"
-      }
-    ];
-
-    try {
-      const envServers = (import.meta as any).env?.VITE_ICE_SERVERS;
-      if (envServers) {
-        return JSON.parse(envServers);
-      }
-    } catch {
-      // Use defaults if parse fails
-    }
-
-    return defaultServers;
   }
 
   public getState(): CallState {
@@ -144,10 +126,6 @@ export class CallManager {
         // Ignore listener error
       }
     }
-  }
-
-  public setAudioElement(element: HTMLAudioElement): void {
-    this.audioElement = element;
   }
 
   private setupSignalingListeners(): void {
@@ -231,7 +209,7 @@ export class CallManager {
       return;
     }
 
-    const callId = crypto.randomUUID();
+    const callId = this.generateId();
     this.setState("calling", {
       callId,
       peerId: calleeId,
@@ -402,7 +380,7 @@ export class CallManager {
   }
 
   // --- PEER CONNECTION SETUP ---
-  private setupPeerConnection(callId: string): RTCPeerConnection {
+  private setupPeerConnection(callId: string): PeerConnectionLike {
     const pc = this.createPeerConnectionFn({
       iceServers: this.iceServers
     });
@@ -430,11 +408,8 @@ export class CallManager {
 
     // Remote Audio track handler
     pc.ontrack = (event) => {
-      if (this.audioElement && event.streams[0]) {
-        this.audioElement.srcObject = event.streams[0];
-        this.audioElement.play().catch(() => {
-          // Autoplay policy might require user interaction
-        });
+      if (this.remoteAudio && event.streams[0]) {
+        this.remoteAudio.attach(event.streams[0]);
       }
     };
 
@@ -583,12 +558,11 @@ export class CallManager {
       this.pc = null;
     }
 
-    if (this.audioElement) {
+    if (this.remoteAudio) {
       try {
-        this.audioElement.pause();
-        this.audioElement.srcObject = null;
+        this.remoteAudio.detach();
       } catch {
-        // Ignore audio element error
+        // Ignore audio output error
       }
     }
 
@@ -605,4 +579,9 @@ export class CallManager {
     this.stateListeners.clear();
     this.statusListeners.clear();
   }
+}
+
+/** Runs 1-to-1 calls: the call state machine plus the WebRTC offer/answer/ICE exchange. */
+export function createCallManager(deps: CallManagerDeps): CallManager {
+  return new CallManager(deps);
 }

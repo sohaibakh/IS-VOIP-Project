@@ -34,7 +34,8 @@ securecall/
 │   ├── protocol.md        # Signaling protocol specifications (source of truth)
 │   └── threat-model.md    # Security boundaries: what is and is not protected
 ├── packages/
-│   └── shared/            # Zod schemas, inferred types, protocol & REST validators
+│   ├── shared/            # Zod schemas, inferred types, protocol & REST validators
+│   └── client-core/       # Client logic shared by web and mobile (no UI, no browser APIs)
 ├── server/                # Fastify REST API, ws signaling server, SQLite DB
 ├── web/                   # Vite TypeScript client for 1-to-1 WebRTC calls
 └── infra/                 # Local coturn STUN/TURN configuration

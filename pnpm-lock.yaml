@@ -170,6 +170,19 @@ importers:
         specifier: ^5.8.2
         version: 5.9.3
 
+  packages/client-core:
+    dependencies:
+      '@securecall/shared':
+        specifier: workspace:*
+        version: link:../shared
+    devDependencies:
+      typescript:
+        specifier: ^5.8.2
+        version: 5.9.3
+      vitest:
+        specifier: ^3.0.7
+        version: 3.2.7(@types/node@22.20.5)(tsx@4.23.15)
+
   packages/shared:
     dependencies:
       zod:
@@ -240,6 +253,9 @@ importers:
 
   web:
     dependencies:
+      '@securecall/client-core':
+        specifier: workspace:*
+        version: link:../packages/client-core
       '@securecall/shared':
         specifier: workspace:*
         version: link:../packages/shared

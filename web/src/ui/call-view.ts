@@ -1,4 +1,4 @@
-import type { CallManager } from "../call.js";
+import type { CallManager } from "@securecall/client-core";
 
 export function renderCallView(
   container: HTMLElement,

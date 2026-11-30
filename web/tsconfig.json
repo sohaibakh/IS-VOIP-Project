@@ -16,6 +16,7 @@
     "noFallthroughCasesInSwitch": true,
     "baseUrl": ".",
     "paths": {
+      "@securecall/client-core": ["../packages/client-core/src/index.ts"],
       "@securecall/shared": ["../packages/shared/src/index.ts"]
     }
   },

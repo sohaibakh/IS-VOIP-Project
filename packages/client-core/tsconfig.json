@@ -1,0 +1,14 @@
+{
+  // No "DOM" lib and no @types on purpose: using window, document, localStorage,
+  // fetch, WebSocket or RTCPeerConnection directly is a compile error here.
+  "extends": "../../tsconfig.base.json",
+  "compilerOptions": {
+    "rootDir": "src",
+    "outDir": "dist",
+    "types": [],
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "noFallthroughCasesInSwitch": true
+  },
+  "include": ["src/**/*"]
+}

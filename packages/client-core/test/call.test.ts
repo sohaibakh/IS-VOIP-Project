@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { CallManager, type CallState } from "../src/call.js";
+import { createCallManager, type CallManager, type CallState } from "../src/index.js";
 
 // Mock Signaling Client
 class MockSignalingClient {
@@ -137,8 +137,10 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
     mockStream = new MockMediaStream();
     stateHistory = [];
 
-    callManager = new CallManager({
+    callManager = createCallManager({
       signaling: signaling as any,
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
       getUserMedia: vi.fn().mockResolvedValue(mockStream as any),
       createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
     });
@@ -323,9 +325,12 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       isErr = Boolean(error);
     });
 
-    const deniedManager = new CallManager({
+    const deniedManager = createCallManager({
       signaling: signaling as any,
-      getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied"))
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
+      getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied")),
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
     });
     deniedManager.onStatusMessage((status, error) => {
       lastStatus = status;

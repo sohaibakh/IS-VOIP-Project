@@ -3,12 +3,14 @@
   "compilerOptions": {
     "baseUrl": ".",
     "paths": {
+      "@securecall/client-core": ["packages/client-core/src/index.ts"],
       "@securecall/shared": ["packages/shared/src/index.ts"]
     }
   },
   "include": [
     "packages/shared/src/**/*",
     "packages/shared/test/**/*",
+    "packages/client-core/src/**/*",
     "server/src/**/*",
     "web/src/**/*"
   ]

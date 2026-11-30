@@ -47,6 +47,7 @@ securecall/
 │   ├── protocol.md        # signaling messages (source of truth)
 │   └── threat-model.md    # what is and is not protected
 ├── packages/shared/       # zod schemas + types
+├── packages/client-core/  # client logic shared by web and mobile; must not use browser APIs directly
 ├── server/                # signaling, auth, API
 ├── web/                   # Vite client
 └── infra/                 # local coturn config
