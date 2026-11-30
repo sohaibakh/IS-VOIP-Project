@@ -428,7 +428,7 @@ Relayed by the server to inform a peer that the call has ended or was terminated
 ---
 
 ### 3.10 `peer-offline`
-Delivered to the caller if the targeted callee is not currently connected to the signaling server. Directly replies to the caller's `call-request` and **echoes its `id`**.
+Delivered to the caller if the targeted callee is not currently connected to the signaling server. **Exception:** if the callee has registered push devices, the call rings instead, and `peer-offline` is sent only if no device accepted the push (see §4.4). Directly replies to the caller's `call-request` and **echoes its `id`**.
 
 **Payload Fields:**
 - `callId` (`string`, UUIDv4): Call session identifier.
