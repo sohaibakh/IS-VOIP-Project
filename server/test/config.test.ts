@@ -33,6 +33,26 @@ describe("loadConfig", () => {
   });
 });
 
+describe(".env.example", () => {
+  const read = (file: string) => fs.readFileSync(path.resolve(__dirname, "../..", file), "utf8");
+  const values: Record<string, string> = {};
+  for (const [, key, value] of read(".env.example").matchAll(/^([A-Z_]+)=(.*)$/gm)) values[key] = value.trim();
+
+  it("is valid as copied once JWT_SECRET is replaced", () => {
+    expect(() => loadConfig({ ...values, JWT_SECRET })).not.toThrow();
+  });
+
+  it("uses the same TURN login and port as infra/turnserver.conf", () => {
+    const conf = read("infra/turnserver.conf");
+    expect(/^user=(.*)$/m.exec(conf)![1].trim()).toBe(`${values.TURN_USERNAME}:${values.TURN_CREDENTIAL}`);
+
+    const port = /^listening-port=(\d+)/m.exec(conf)![1];
+    for (const url of [...values.STUN_URLS.split(","), ...values.TURN_URLS.split(",")]) {
+      expect(url).toContain(`:${port}`);
+    }
+  });
+});
+
 describe("push limits", () => {
   it("default to 5 per minute and 30 seconds per pair, and reject invalid values", () => {
     const unset = { JWT_SECRET, PUSH_MAX_PER_CALLER_PER_MINUTE: undefined, PUSH_PAIR_COOLDOWN_MS: undefined };

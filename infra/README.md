@@ -23,7 +23,7 @@ sudo apt-get install coturn
 turnserver -c infra/turnserver.conf
 ```
 
-Credentials in `infra/turnserver.conf`:
+Credentials in `infra/turnserver.conf` (**dev only**: they are committed to git, so treat them as public and never use them on a coturn reachable from outside your own network). `.env.example` uses the same values, so a copied `.env` works as is. If you change them, change both files:
 - **Username:** `securecall_user`
 - **Password:** `securecall_local_secret`
 - **Realm:** `localhost`
