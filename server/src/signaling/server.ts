@@ -16,6 +16,8 @@ export interface SignalingServerOptions {
   server?: HttpServer;
   path?: string;
   config: Config;
+  /** Is this user id still in the database? A JWT outlives a deleted account. */
+  userExists: (userId: string) => boolean;
   authTimeoutMs?: number;
   ringTimeoutMs?: number;
   pingIntervalMs?: number;
@@ -28,6 +30,7 @@ export class SignalingServer {
   public wss: WebSocketServer;
   public state: SignalingState;
   private config: Config;
+  private userExists: (userId: string) => boolean;
   private authTimeoutMs: number;
   private ringTimeoutMs: number;
   private pingIntervalMs: number;
@@ -37,6 +40,7 @@ export class SignalingServer {
 
   constructor(options: SignalingServerOptions) {
     this.config = options.config;
+    this.userExists = options.userExists;
     this.authTimeoutMs = options.authTimeoutMs ?? 5000;
     this.ringTimeoutMs = options.ringTimeoutMs ?? this.config.RING_TIMEOUT_MS;
     this.pingIntervalMs = options.pingIntervalMs ?? this.config.WS_PING_INTERVAL_MS;
@@ -138,6 +142,20 @@ export class SignalingServer {
           });
           clearTimeout(authTimer);
           ws.close(4003, "Invalid token");
+          return;
+        }
+
+        if (!this.userExists(tokenPayload.userId)) {
+          this.send(ws, {
+            type: "auth-error",
+            id: parsedAuth.data.id,
+            payload: {
+              code: "USER_NOT_FOUND",
+              message: "This account no longer exists."
+            }
+          });
+          clearTimeout(authTimer);
+          ws.close(4003, "User not found");
           return;
         }
 

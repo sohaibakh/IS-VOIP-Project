@@ -63,6 +63,7 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     server: app.server,
     path: "/ws",
     config,
+    userExists: (userId) => repo.findUserById(userId) !== undefined,
     authTimeoutMs: options.signalingAuthTimeoutMs,
     ringTimeoutMs: options.signalingRingTimeoutMs,
     pingIntervalMs: options.signalingPingIntervalMs,

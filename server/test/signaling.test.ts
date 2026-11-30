@@ -6,7 +6,7 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { createDatabase } from "../src/db/index.js";
+import { createDatabase, Repository } from "../src/db/index.js";
 
 class TestWsClient {
   public ws: WebSocket;
@@ -124,8 +124,20 @@ describe("WebSocket Signaling Server", () => {
   const tokenBob = jwt.sign(userBob, JWT_SECRET, { expiresIn: "1h" });
   const tokenCharlie = jwt.sign(userCharlie, JWT_SECRET, { expiresIn: "1h" });
 
-  beforeEach(async () => {
+  /** The server only accepts tokens of users that exist, so store all three. */
+  function createTestDatabase() {
     const db = createDatabase(":memory:");
+    const repo = new Repository(db);
+    for (const user of [userAlice, userBob, userCharlie]) {
+      const inviteCode = `INVITE_${user.username}`;
+      repo.createInviteCode(inviteCode);
+      repo.registerUserWithInvite({ ...user, passwordHash: "unused", inviteCode });
+    }
+    return db;
+  }
+
+  beforeEach(async () => {
+    const db = createTestDatabase();
     app = await buildApp({
       config: testConfig,
       db,
@@ -582,10 +594,43 @@ describe("WebSocket Signaling Server", () => {
     expect(closeInfo.code).toBe(4001);
   });
 
+  it("rejects a valid token whose user is not in the database", async () => {
+    const ghost = { userId: crypto.randomUUID(), username: "ghost" };
+    const client = new TestWsClient(wsUrl);
+    await client.waitForOpen();
+    const closed = client.waitForClose();
+
+    client.send({ type: "auth", id: "ghost_auth", payload: { token: jwt.sign(ghost, JWT_SECRET, { expiresIn: "1h" }) } });
+    const reply = await client.nextMessage();
+    expect(reply.type).toBe("auth-error");
+    expect(reply.id).toBe("ghost_auth");
+    expect(reply.payload.code).toBe("USER_NOT_FOUND");
+
+    expect((await closed).code).toBe(4003);
+    expect(app.signaling.state.getUser(ghost.userId)).toBeUndefined();
+  });
+
+  it("rejects a user deleted after their token was issued", async () => {
+    const db = createTestDatabase();
+    const deletedApp = await buildApp({ config: testConfig, db });
+    await deletedApp.listen({ port: 0, host: "127.0.0.1" });
+    const client = new TestWsClient(`ws://127.0.0.1:${(deletedApp.server.address() as AddressInfo).port}/ws`);
+    try {
+      await client.waitForOpen();
+      db.prepare("UPDATE invite_codes SET used_by = NULL WHERE used_by = ?").run(userBob.userId);
+      db.prepare("DELETE FROM users WHERE id = ?").run(userBob.userId);
+      client.send({ type: "auth", id: "b", payload: { token: tokenBob } });
+      expect((await client.nextMessage()).payload.code).toBe("USER_NOT_FOUND");
+    } finally {
+      client.ws.terminate();
+      await deletedApp.close();
+    }
+  });
+
   it("10. ring timeout clears call state, sends call-rejected to caller and hangup to callee", async () => {
     const ringApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      db: createTestDatabase(),
       signalingRingTimeoutMs: 150
     });
     await ringApp.listen({ port: 0, host: "127.0.0.1" });
@@ -649,7 +694,7 @@ describe("WebSocket Signaling Server", () => {
   it("11. ping/pong terminates socket missing two pongs and executes disconnect cleanup", async () => {
     const pingApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });
     await pingApp.listen({ port: 0, host: "127.0.0.1" });
@@ -816,7 +861,7 @@ describe("WebSocket Signaling Server", () => {
   it("12. ping/pong keeps responsive sockets alive", async () => {
     const pingApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });
     await pingApp.listen({ port: 0, host: "127.0.0.1" });
