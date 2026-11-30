@@ -4,6 +4,8 @@ import path from "node:path";
 import { z } from "zod";
 
 function autoLoadEnv(): void {
+  // Tests must not depend on (or use the credentials in) the developer's .env
+  if (process.env.NODE_ENV === "test") return;
   if (typeof process.loadEnvFile !== "function") return;
 
   const candidatePaths = [

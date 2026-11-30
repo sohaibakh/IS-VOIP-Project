@@ -15,21 +15,9 @@ import {
   createPushSender,
   FcmPushSender,
   LogPushSender,
-  type IncomingCallPush,
-  type PushResult,
-  type PushSender
+  type IncomingCallPush
 } from "../src/push/index.js";
-
-/** Records every push and answers with a per-token result (default "sent"). */
-class FakePushSender implements PushSender {
-  public sent: Array<{ token: string; push: IncomingCallPush }> = [];
-  public results = new Map<string, PushResult>();
-
-  async sendIncomingCall(token: string, push: IncomingCallPush): Promise<PushResult> {
-    this.sent.push({ token, push });
-    return this.results.get(token) ?? "sent";
-  }
-}
+import { FakePushSender } from "./fake-push-sender.js";
 
 /** Minimal WebSocket test client with a message queue. */
 class Client {

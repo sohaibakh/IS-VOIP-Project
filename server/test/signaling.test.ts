@@ -7,6 +7,7 @@ import crypto from "node:crypto";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createDatabase, Repository } from "../src/db/index.js";
+import { FakePushSender } from "./fake-push-sender.js";
 
 class TestWsClient {
   public ws: WebSocket;
@@ -140,6 +141,7 @@ describe("WebSocket Signaling Server", () => {
     const db = createTestDatabase();
     app = await buildApp({
       config: testConfig,
+      pushSender: new FakePushSender(),
       db,
       signalingAuthTimeoutMs: 300 // fast timeout for timeout testing
     });
@@ -612,7 +614,7 @@ describe("WebSocket Signaling Server", () => {
 
   it("rejects a user deleted after their token was issued", async () => {
     const db = createTestDatabase();
-    const deletedApp = await buildApp({ config: testConfig, db });
+    const deletedApp = await buildApp({ config: testConfig, db, pushSender: new FakePushSender() });
     await deletedApp.listen({ port: 0, host: "127.0.0.1" });
     const client = new TestWsClient(`ws://127.0.0.1:${(deletedApp.server.address() as AddressInfo).port}/ws`);
     try {
@@ -630,6 +632,7 @@ describe("WebSocket Signaling Server", () => {
   it("10. ring timeout clears call state, sends call-rejected to caller and hangup to callee", async () => {
     const ringApp = await buildApp({
       config: testConfig,
+      pushSender: new FakePushSender(),
       db: createTestDatabase(),
       signalingRingTimeoutMs: 150
     });
@@ -694,6 +697,7 @@ describe("WebSocket Signaling Server", () => {
   it("11. ping/pong terminates socket missing two pongs and executes disconnect cleanup", async () => {
     const pingApp = await buildApp({
       config: testConfig,
+      pushSender: new FakePushSender(),
       db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });
@@ -861,6 +865,7 @@ describe("WebSocket Signaling Server", () => {
   it("12. ping/pong keeps responsive sockets alive", async () => {
     const pingApp = await buildApp({
       config: testConfig,
+      pushSender: new FakePushSender(),
       db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });

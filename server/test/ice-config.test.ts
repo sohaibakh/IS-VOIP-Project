@@ -4,6 +4,7 @@ import { IceConfigResponseSchema } from "@securecall/shared";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createDatabase, Repository } from "../src/db/index.js";
+import { FakePushSender } from "./fake-push-sender.js";
 
 const baseEnv = {
   JWT_SECRET: "ice-config-test-secret-at-least-32-chars",
@@ -17,7 +18,7 @@ const baseEnv = {
 async function startApp(env: Record<string, string>): Promise<{ app: FastifyInstance; token: string }> {
   const db = createDatabase(":memory:");
   new Repository(db).createInviteCode("ICE_INVITE");
-  const app = await buildApp({ config: loadConfig({ ...baseEnv, ...env }), db });
+  const app = await buildApp({ config: loadConfig({ ...baseEnv, ...env }), db, pushSender: new FakePushSender() });
   await app.ready();
 
   const res = await app.inject({

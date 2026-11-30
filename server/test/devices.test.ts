@@ -4,6 +4,7 @@ import type Database from "better-sqlite3";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
 import { createDatabase, Repository, runMigrations } from "../src/db/index.js";
+import { FakePushSender } from "./fake-push-sender.js";
 
 describe("Devices API (/api/devices)", () => {
   let app: FastifyInstance;
@@ -51,7 +52,7 @@ describe("Devices API (/api/devices)", () => {
   beforeEach(async () => {
     db = createDatabase(":memory:");
     repo = new Repository(db);
-    app = await buildApp({ config: testConfig, db });
+    app = await buildApp({ config: testConfig, db, pushSender: new FakePushSender() });
     await app.ready();
 
     const a = await register("alice", "INV_A");
