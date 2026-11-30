@@ -84,6 +84,9 @@ When a `call-request` targets a user who is **not connected** to signaling but h
 | Callee offline, push accepted by ≥1 device | nothing yet: the call stays **ringing**, then the normal `call-accepted` / `call-rejected` (`declined`), or `call-rejected` with `reason: "timeout"` after `RING_TIMEOUT_MS` |
 | Callee offline, push failed for every device (FCM not configured, all tokens dead, FCM unreachable) | `peer-offline` (echoing the `call-request` id), same as before push existed |
 | Someone else calls the same offline callee while it is ringing | `call-rejected` with `reason: "busy"` |
+| Caller is over a push limit (see below) | `error` with `code: "RATE_LIMITED"` (echoing the `call-request` id). No call is created and no push is sent. |
+
+**Limits.** Only calls that would trigger a push count; calls to online users, or to users without devices, are not limited. Each caller gets at most `PUSH_MAX_PER_CALLER_PER_MINUTE` (default 5) such calls in any 60 seconds, and one per callee every `PUSH_PAIR_COOLDOWN_MS` (default 30 s). If no device accepted the push, the per-callee wait is lifted but the call still counts towards the per-minute limit. Counters are per user and in memory, so a server restart clears them. There is no contacts-only restriction: any registered user can call any other.
 
 The caller's UI needs no changes: it already shows "Calling…" until one of these messages arrives.
 
@@ -92,6 +95,8 @@ The caller's UI needs no changes: it already shows "Calling…" until one of the
 | Env var | Meaning |
 |---|---|
 | `FCM_SERVICE_ACCOUNT_PATH` | Path to the Firebase service-account JSON (Firebase console → Project settings → Service accounts → Generate new private key). **Unset = push disabled**: the server logs instead of sending, and callers get `peer-offline` as before. |
+| `PUSH_MAX_PER_CALLER_PER_MINUTE` | Push-triggering calls allowed per caller per 60 seconds (default 5) |
+| `PUSH_PAIR_COOLDOWN_MS` | Minimum time between pushes from one caller to the same callee (default 30000) |
 
 - **Never commit the service-account file.** `.gitignore` excludes `*firebase-adminsdk*.json`, `*service-account*.json` and `secrets/`. Keep it outside the repo if possible.
 - The server talks to FCM HTTP v1 directly: it signs a JWT with the service account key (`jsonwebtoken`, already a dependency), exchanges it for an OAuth access token at `oauth2.googleapis.com`, and POSTs to `fcm.googleapis.com/v1/projects/<project_id>/messages:send`. No Firebase SDK and no new dependency.

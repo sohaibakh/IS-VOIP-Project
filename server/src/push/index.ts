@@ -7,6 +7,7 @@ export * from "./types.js";
 export * from "./fcm-sender.js";
 export * from "./log-sender.js";
 export * from "./notifier.js";
+export * from "./rate-limiter.js";
 
 /** FCM if a service account is configured, otherwise a no-op that logs. */
 export function createPushSender(config: Config): PushSender {

@@ -10,6 +10,7 @@ import {
 import type { Config } from "../config.js";
 import { SignalingState } from "./state.js";
 import type { PushNotifier } from "../push/notifier.js";
+import { PushRateLimiter } from "../push/rate-limiter.js";
 import type { AuthenticatedUser } from "./types.js";
 
 export interface SignalingServerOptions {
@@ -37,6 +38,7 @@ export class SignalingServer {
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private clientMissedPongs = new WeakMap<WebSocket, number>();
   private pushNotifier?: PushNotifier;
+  private pushLimiter: PushRateLimiter;
 
   constructor(options: SignalingServerOptions) {
     this.config = options.config;
@@ -46,6 +48,10 @@ export class SignalingServer {
     this.pingIntervalMs = options.pingIntervalMs ?? this.config.WS_PING_INTERVAL_MS;
     this.state = options.state ?? new SignalingState();
     this.pushNotifier = options.pushNotifier;
+    this.pushLimiter = new PushRateLimiter({
+      maxPerMinute: this.config.PUSH_MAX_PER_CALLER_PER_MINUTE,
+      pairCooldownMs: this.config.PUSH_PAIR_COOLDOWN_MS
+    });
 
     this.wss = new WebSocketServer({
       server: options.server,
@@ -273,6 +279,19 @@ export class SignalingServer {
 
           // Offline callee with registered phones: keep ringing and send a push
           if (!callee && this.pushNotifier?.hasDevices(calleeId)) {
+            if (!this.pushLimiter.tryAcquire(currentUser.userId, calleeId)) {
+              this.send(ws, {
+                type: "error",
+                id: msg.id,
+                payload: {
+                  code: "RATE_LIMITED",
+                  message: "Too many calls to offline users, try again later",
+                  callId
+                }
+              });
+              return;
+            }
+
             this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
             this.startRingTimer(callId);
             this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId).catch((err) => {
@@ -685,6 +704,8 @@ export class SignalingServer {
       fromName: callerUsername,
       sentAt: new Date().toISOString()
     });
+
+    if (sent === 0) this.pushLimiter.releasePair(callerId, calleeId);
 
     // Still ringing, callee still not connected, and nobody got the push?
     const current = this.state.getCall(callId);

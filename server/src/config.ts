@@ -72,7 +72,11 @@ const EnvSchema = z.object({
   TURN_CREDENTIAL: optionalString,
 
   // Path to the Firebase service-account JSON. Unset = push disabled (logs only).
-  FCM_SERVICE_ACCOUNT_PATH: optionalString
+  FCM_SERVICE_ACCOUNT_PATH: optionalString,
+
+  // Limits on calls that trigger a push, so nobody can spam phones
+  PUSH_MAX_PER_CALLER_PER_MINUTE: z.coerce.number().int().positive().default(5),
+  PUSH_PAIR_COOLDOWN_MS: z.coerce.number().int().positive().default(30000)
 }).refine(
   (env) => env.TURN_URLS.length === 0 || (env.TURN_USERNAME && env.TURN_CREDENTIAL),
   { message: "TURN_USERNAME and TURN_CREDENTIAL are required when TURN_URLS is set", path: ["TURN_URLS"] }

@@ -33,6 +33,15 @@ describe("loadConfig", () => {
   });
 });
 
+describe("push limits", () => {
+  it("default to 5 per minute and 30 seconds per pair, and reject invalid values", () => {
+    const unset = { JWT_SECRET, PUSH_MAX_PER_CALLER_PER_MINUTE: undefined, PUSH_PAIR_COOLDOWN_MS: undefined };
+    expect(loadConfig(unset)).toMatchObject({ PUSH_MAX_PER_CALLER_PER_MINUTE: 5, PUSH_PAIR_COOLDOWN_MS: 30000 });
+    expect(() => loadConfig({ ...unset, PUSH_MAX_PER_CALLER_PER_MINUTE: "0" })).toThrow(/PUSH_MAX/);
+    expect(() => loadConfig({ ...unset, PUSH_PAIR_COOLDOWN_MS: "x" })).toThrow(/PUSH_PAIR/);
+  });
+});
+
 describe("JWT_SECRET", () => {
   const load = (NODE_ENV: string, secret: string | undefined) => loadConfig({ NODE_ENV, JWT_SECRET: secret });
 

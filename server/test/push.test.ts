@@ -120,7 +120,12 @@ describe("Push for offline callees (signaling)", () => {
 
     fake = new FakePushSender();
     app = await buildApp({
-      config: loadConfig({ JWT_SECRET, SQLITE_DB_PATH: ":memory:" }),
+      config: loadConfig({
+        JWT_SECRET,
+        SQLITE_DB_PATH: ":memory:",
+        PUSH_MAX_PER_CALLER_PER_MINUTE: "3",
+        PUSH_PAIR_COOLDOWN_MS: "30000"
+      }),
       db,
       pushSender: fake,
       signalingRingTimeoutMs: 400
@@ -254,6 +259,79 @@ describe("Push for offline callees (signaling)", () => {
     a.send({ type: "call-request", id: "req_9", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
     expect((await b.next()).type).toBe("incoming-call");
     expect(fake.sent).toHaveLength(0);
+  });
+
+  describe("rate limits", () => {
+    /** Calls a user and hangs up again, checking that the caller got no reply. */
+    async function callAndHangUp(client: Client, calleeId: string): Promise<void> {
+      const callId = crypto.randomUUID();
+      client.send({ type: "call-request", id: "rl", payload: { callId, calleeId } });
+      client.send({ type: "hangup", id: "rl_hup", payload: { callId, reason: "user-ended" } });
+      expect(await client.silentFor(60)).toBe(true);
+    }
+
+    it("sends one push per caller-callee pair within the cooldown, then RATE_LIMITED", async () => {
+      addDevice(bob.userId, "bob-phone");
+      const a = await connect(alice);
+      await callAndHangUp(a, bob.userId);
+
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "again", payload: { callId, calleeId: bob.userId } });
+      const reply = await a.next();
+      expect(reply.type).toBe("error");
+      expect(reply.id).toBe("again");
+      expect(reply.payload).toMatchObject({ code: "RATE_LIMITED", callId });
+
+      // No call was created and nothing more was pushed
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(alice.userId)).toBe("idle");
+      expect(fake.sent).toHaveLength(1);
+
+      // Reconnecting doesn't reset the limit; another caller is unaffected
+      a.ws.terminate();
+      const a2 = await connect(alice);
+      a2.send({ type: "call-request", id: "re", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+      expect((await a2.next()).payload.code).toBe("RATE_LIMITED");
+      const c = await connect(charlie);
+      await callAndHangUp(c, bob.userId);
+      expect(fake.sent).toHaveLength(2);
+    });
+
+    it("limits pushes per caller per minute across callees", async () => {
+      const callees = ["b1x", "b2x", "b3x", "b4x"].map((name, i) => {
+        const userId = crypto.randomUUID();
+        repo.createInviteCode(`RL_${i}`);
+        repo.registerUserWithInvite({ userId, username: name, passwordHash: "x", inviteCode: `RL_${i}` });
+        addDevice(userId, `${name}-phone`);
+        return userId;
+      });
+      const a = await connect(alice);
+      for (const id of callees.slice(0, 3)) await callAndHangUp(a, id);
+
+      a.send({ type: "call-request", id: "4th", payload: { callId: crypto.randomUUID(), calleeId: callees[3] } });
+      expect((await a.next()).payload.code).toBe("RATE_LIMITED");
+      expect(fake.sent).toHaveLength(3);
+    });
+
+    it("doesn't limit calls that trigger no push", async () => {
+      const a = await connect(alice);
+      // Offline without devices: always peer-offline
+      for (let i = 0; i < 5; i++) {
+        a.send({ type: "call-request", id: `off${i}`, payload: { callId: crypto.randomUUID(), calleeId: charlie.userId } });
+        expect((await a.next()).type).toBe("peer-offline");
+      }
+      // Online: always rings
+      addDevice(bob.userId, "bob-phone");
+      const b = await connect(bob);
+      for (let i = 0; i < 5; i++) {
+        const callId = crypto.randomUUID();
+        a.send({ type: "call-request", id: `on${i}`, payload: { callId, calleeId: bob.userId } });
+        expect((await b.next()).type).toBe("incoming-call");
+        a.send({ type: "hangup", id: `h${i}`, payload: { callId, reason: "user-ended" } });
+        expect((await b.next()).type).toBe("hangup");
+      }
+      expect(fake.sent).toHaveLength(0);
+    });
   });
 
   it("caller hanging up while ringing cancels the pending call", async () => {
