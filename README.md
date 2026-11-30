@@ -62,7 +62,11 @@ pnpm --filter @securecall/shared build   # needed before typecheck, tests or run
 ```bash
 cp .env.example .env
 ```
-Ensure `JWT_SECRET` in `.env` is set to a secure string. The server will fail startup if `JWT_SECRET` is missing.
+Set `JWT_SECRET` in `.env` to your own random value:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+The server refuses to start if `JWT_SECRET` is missing, shorter than 32 characters, or still the placeholder from `.env.example`. It never reads `.env.example` itself.
 
 ### 3. Generate Initial System Invite Code (Seed Script)
 ```bash

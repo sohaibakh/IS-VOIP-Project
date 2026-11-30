@@ -1,4 +1,7 @@
 import { describe, it, expect } from "vitest";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
 import { getLanAddresses, loadConfig } from "../src/config.js";
 
 const JWT_SECRET = "config-test-secret-at-least-32-characters";
@@ -27,6 +30,63 @@ describe("loadConfig", () => {
     expect(loadConfig({ JWT_SECRET, PORT: "4000" }).PORT).toBe(4000);
     expect(() => loadConfig({ JWT_SECRET, PORT: "not-a-port" })).toThrow(/PORT/);
     expect(() => loadConfig({ JWT_SECRET, PORT: "-1" })).toThrow(/PORT/);
+  });
+});
+
+describe("JWT_SECRET", () => {
+  const load = (NODE_ENV: string, secret: string | undefined) => loadConfig({ NODE_ENV, JWT_SECRET: secret });
+
+  for (const env of ["development", "production"]) {
+    it(`${env}: rejects a missing or blank secret`, () => {
+      expect(() => load(env, undefined)).toThrow(/JWT_SECRET/);
+      expect(() => load(env, "")).toThrow(/JWT_SECRET/);
+      expect(() => load(env, " ".repeat(40))).toThrow(/JWT_SECRET/);
+    });
+
+    it(`${env}: rejects 31 characters and accepts 32`, () => {
+      expect(() => load(env, "x".repeat(31))).toThrow(/at least 32/);
+      expect(load(env, "x".repeat(32)).JWT_SECRET).toHaveLength(32);
+    });
+  }
+
+  it("rejects the .env.example placeholder in every environment, without printing it", () => {
+    const example = fs.readFileSync(path.resolve(__dirname, "../../.env.example"), "utf8");
+    const placeholder = /^JWT_SECRET=(.*)$/m.exec(example)![1].trim();
+    expect(placeholder.length).toBeGreaterThan(0);
+
+    for (const value of [placeholder, "change-this-to-a-secure-random-secret-key-min-32-chars"]) {
+      for (const env of ["development", "production", "test"]) {
+        expect(() => load(env, value)).toThrow(/placeholder/);
+        expect(() => load(env, value)).not.toThrow(value);
+      }
+    }
+  });
+
+  it("test: allows a short secret but not a missing one", () => {
+    expect(load("test", "short").JWT_SECRET).toBe("short");
+    expect(() => load("test", undefined)).toThrow(/JWT_SECRET/);
+  });
+
+  it("never falls back to .env.example when there is no .env", () => {
+    const cwd = process.cwd();
+    const savedEnv = { ...process.env };
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "sc-env-"));
+    const serverDir = path.join(dir, "server");
+    fs.mkdirSync(serverDir);
+    fs.writeFileSync(path.join(dir, ".env.example"), `JWT_SECRET=${"e".repeat(40)}
+`);
+    fs.writeFileSync(path.join(serverDir, ".env.example"), `JWT_SECRET=${"e".repeat(40)}
+`);
+    try {
+      process.chdir(serverDir);
+      delete process.env.JWT_SECRET;
+      process.env.NODE_ENV = "production";
+      expect(() => loadConfig()).toThrow(/JWT_SECRET/);
+    } finally {
+      process.chdir(cwd);
+      process.env = savedEnv;
+      fs.rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 
