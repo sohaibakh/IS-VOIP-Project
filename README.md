@@ -55,6 +55,7 @@ securecall/
 ### 1. Install Dependencies
 ```bash
 pnpm install
+pnpm --filter @securecall/shared build   # needed before typecheck, tests or running the server
 ```
 
 ### 2. Configure Environment
@@ -191,21 +192,21 @@ With `HOST=0.0.0.0`, REST and signaling run over plain `http://` and `ws://`, so
 ### 1. COTURN NAT Traversal (`/api/ice-config`)
 Clients do not hardcode STUN or TURN credentials. Instead, authenticated clients query `GET /api/ice-config` to receive active ICE server configurations.
 - Configured via `STUN_URLS`, `TURN_URLS`, `TURN_USERNAME`, and `TURN_CREDENTIAL` in `.env`.
-- See [`infra/README.md`](file:///infra/README.md) for running coturn in Docker and configuring static credentials.
+- See [`infra/README.md`](infra/README.md) for running coturn in Docker and configuring static credentials.
 
 ### 2. FCM Push Notifications (`/api/devices`)
 When calling a user who is currently disconnected from WebSocket signaling, the server can send a high-priority data push to wake their registered device:
 - Clients register tokens via `POST /api/devices` and unregister via `DELETE /api/devices/:id`.
 - Configured via `FCM_SERVICE_ACCOUNT_PATH` in `.env` pointing to a Google Firebase service account JSON. If left empty, push notifications are disabled (logged to console in development).
-- See [`docs/push.md`](file:///docs/push.md) and [`docs/api.md`](file:///docs/api.md) for full endpoint and payload specifications.
+- See [`docs/push.md`](docs/push.md) and [`docs/api.md`](docs/api.md) for full endpoint and payload specifications.
 
 ---
 
 ## Documentation Links
 
-- [Signaling Protocol Specification](file:///docs/protocol.md)
-- [REST API Additions](file:///docs/api.md)
-- [Push Notifications & Devices](file:///docs/push.md)
-- [Threat Model & Security Guarantees](file:///docs/threat-model.md)
-- [Project Constitution & Rules](file:///CLAUDE.md)
-- [Local coturn STUN/TURN Setup](file:///infra/README.md)
+- [Signaling Protocol Specification](docs/protocol.md)
+- [REST API Additions](docs/api.md)
+- [Push Notifications & Devices](docs/push.md)
+- [Threat Model & Security Guarantees](docs/threat-model.md)
+- [Project Constitution & Rules](CLAUDE.md)
+- [Local coturn STUN/TURN Setup](infra/README.md)
