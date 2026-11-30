@@ -700,6 +700,119 @@ describe("WebSocket Signaling Server", () => {
     }
   });
 
+  describe("13. reconnecting replaces the old socket", () => {
+    const clients: TestWsClient[] = [];
+
+    afterEach(() => {
+      for (const client of clients.splice(0)) client.ws.terminate();
+    });
+
+    async function connect(token: string): Promise<TestWsClient> {
+      const client = new TestWsClient(wsUrl);
+      clients.push(client);
+      await client.waitForOpen();
+      client.send({ type: "auth", id: "auth", payload: { token } });
+      expect((await client.nextMessage()).type).toBe("auth-ok");
+      return client;
+    }
+
+    /** Alice calls Bob; resolves once Bob has the incoming-call. */
+    async function ring(alice: TestWsClient, bob: TestWsClient): Promise<string> {
+      const callId = crypto.randomUUID();
+      alice.send({ type: "call-request", id: "req", payload: { callId, calleeId: userBob.userId } });
+      expect((await bob.nextMessage()).type).toBe("incoming-call");
+      return callId;
+    }
+
+    async function expectSilence(client: TestWsClient, ms = 150): Promise<void> {
+      await expect(client.nextMessage(ms)).rejects.toThrow(/Timed out/);
+    }
+
+    it("callee reconnecting while ringing keeps the call and gets incoming-call again", async () => {
+      const alice = await connect(tokenAlice);
+      const bobOld = await connect(tokenBob);
+      const callId = await ring(alice, bobOld);
+
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      expect((await closed).code).toBe(4000);
+
+      const incoming = await bobNew.nextMessage();
+      expect(incoming.type).toBe("incoming-call");
+      expect(incoming.payload.callId).toBe(callId);
+      await expectSilence(alice); // no hangup from the old socket closing
+
+      bobNew.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await alice.nextMessage()).type).toBe("call-accepted");
+      alice.send({ type: "offer", id: "off", payload: { callId, sdp: "v=0" } });
+      expect((await bobNew.nextMessage()).type).toBe("offer");
+    });
+
+    it("caller reconnecting while ringing keeps the call and gets call-accepted", async () => {
+      const aliceOld = await connect(tokenAlice);
+      const bob = await connect(tokenBob);
+      const callId = await ring(aliceOld, bob);
+
+      const closed = aliceOld.waitForClose();
+      const aliceNew = await connect(tokenAlice);
+      await closed;
+      await expectSilence(bob);
+
+      bob.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await aliceNew.nextMessage()).type).toBe("call-accepted");
+    });
+
+    it("reconnecting during an active call keeps the state and sends no hangup", async () => {
+      const alice = await connect(tokenAlice);
+      const bobOld = await connect(tokenBob);
+      const callId = await ring(alice, bobOld);
+      bobOld.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await alice.nextMessage()).type).toBe("call-accepted");
+
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      await closed;
+
+      await expectSilence(alice);
+      expect(app.signaling.state.getUser(userBob.userId)).toBeDefined();
+      expect(app.signaling.state.getUserState(userBob.userId)).toBe("in-call");
+      expect(app.signaling.state.getCall(callId)?.state).toBe("in-call");
+
+      // Bob is still busy for others, and the new socket still ends the call when it drops
+      const charlie = await connect(tokenCharlie);
+      charlie.send({ type: "call-request", id: "c_req", payload: { callId: crypto.randomUUID(), calleeId: userBob.userId } });
+      expect((await charlie.nextMessage()).payload.reason).toBe("busy");
+
+      bobNew.close();
+      const hangup = await alice.nextMessage();
+      expect(hangup.type).toBe("hangup");
+      expect(hangup.payload).toEqual({ callId, reason: "peer-disconnected" });
+    });
+
+    it("an idle user who reconnected is still reachable", async () => {
+      const bobOld = await connect(tokenBob);
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      await closed;
+
+      const alice = await connect(tokenAlice);
+      await ring(alice, bobNew);
+    });
+
+    it("a normal single-socket disconnect still removes the user and ends the call", async () => {
+      const alice = await connect(tokenAlice);
+      const bob = await connect(tokenBob);
+      const callId = await ring(alice, bob);
+
+      bob.close();
+      const hangup = await alice.nextMessage();
+      expect(hangup.payload).toEqual({ callId, reason: "peer-disconnected" });
+      expect(app.signaling.state.getUser(userBob.userId)).toBeUndefined();
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(userAlice.userId)).toBe("idle");
+    });
+  });
+
   it("12. ping/pong keeps responsive sockets alive", async () => {
     const pingApp = await buildApp({
       config: testConfig,

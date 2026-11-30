@@ -152,6 +152,8 @@ export class SignalingServer {
         };
 
         const existing = this.state.addUser(currentUser);
+        // A reconnect takes over whatever call the old socket was in
+        currentUser.callId = existing?.callId ?? null;
         if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
           existing.ws.close(4000, "Replaced by new connection");
         }
@@ -578,7 +580,9 @@ export class SignalingServer {
 
     const cleanup = () => {
       clearTimeout(authTimer);
-      if (currentUser) {
+      // Only the socket that is still registered for this user may clean up. A
+      // replaced socket closing late must not end the call or drop the new socket.
+      if (currentUser && this.state.getUser(currentUser.userId)?.ws === ws) {
         const call = this.state.getCallForUser(currentUser.userId);
         if (call) {
           const targetPeerId = currentUser.userId === call.callerId ? call.calleeId : call.callerId;
