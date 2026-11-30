@@ -241,7 +241,10 @@ Confirms successful WebSocket authentication. Directly replies to the client `au
 Informs the client that authentication failed. Directly replies to the client `auth` message and **echoes its `id`**. The socket will be closed.
 
 **Payload Fields:**
-- `code` (`string`): Error code (e.g. `"INVALID_TOKEN"`, `"EXPIRED_TOKEN"`, `"USER_NOT_FOUND"`).
+- `code` (`string`): Error code, one of:
+  - `"INVALID_TOKEN"`: the JWT is malformed, wrongly signed, or expired. Close code `4003`.
+  - `"USER_NOT_FOUND"`: the JWT is valid but the account no longer exists. Close code `4003`.
+  - `"AUTH_TIMEOUT"`: no `auth` message arrived within 5 seconds of connecting. There is no client `id` to echo, so `id` is the fixed string `"auth-timeout"`. Close code `4001`.
 - `message` (`string`): Human-readable error description.
 
 **Example JSON:**
