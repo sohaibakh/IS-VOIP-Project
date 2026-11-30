@@ -40,7 +40,7 @@ We consider adversaries with the following capabilities:
 
 ### 2.4 Strict Boundary Validation
 - All messages crossing network boundaries (WebSocket JSON frames and HTTP requests) are validated against strict Zod schemas defined in `@securecall/shared`.
-- Malformed inputs, unexpected fields, or schema mismatches are immediately rejected.
+- Malformed inputs and schema mismatches are rejected. Unknown extra fields are not rejected: they are silently stripped before the message is used, so they never reach application logic.
 
 ---
 
