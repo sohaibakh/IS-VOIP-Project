@@ -1,6 +1,6 @@
 # Push Notifications: Devices & Payload
 
-> **Status:** draft. Push was listed as "not decided yet" in `CLAUDE.md`, and this is the server side only. The payload format is **to be confirmed with Person 4 (mobile notifications)**.
+> **Status:** draft. This is the server side only; the phone side is not decided yet (see `CLAUDE.md`). The payload format is **to be confirmed with Person 4 (mobile notifications)**.
 
 ## 1. Registering a device
 
