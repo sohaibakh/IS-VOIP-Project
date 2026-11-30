@@ -13,6 +13,7 @@ Phase 1 scope:
 3. `server/`: WebSocket signaling server + auth (JWT, invite codes) + SQLite
 4. `web/`: Vite + TypeScript client with 1-to-1 voice calls working between two browsers on one local network
 5. Local run setup (README with exact commands; coturn config for local use)
+6. Push notifications, **server side only**: device registration and FCM incoming-call pushes to offline callees (`docs/push.md`)
 
 ## Decided stack
 
@@ -33,7 +34,7 @@ Phase 1 scope:
 - Mobile app (framework and monorepo tooling still being decided by the team)
 - Text chat, group calls, iOS
 - Any hosting or VPS deployment (none for now; everything runs locally)
-- Push notifications and incoming-call screens
+- Incoming-call screens and everything else on the phone side of push (the server side is in scope, see Phase 1 scope)
 
 If a task seems to need one of these, stop and ask.
 
