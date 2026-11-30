@@ -294,9 +294,7 @@ export class SignalingServer {
 
             this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
             this.startRingTimer(callId);
-            this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId).catch((err) => {
-              console.error(`[Push] incoming-call push failed: ${err instanceof Error ? err.message : String(err)}`);
-            });
+            void this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId);
             return;
           }
 
@@ -697,19 +695,24 @@ export class SignalingServer {
     if (!call || !this.pushNotifier) return;
     const callerRequestId = call.callerRequestId;
 
-    const sent = await this.pushNotifier.notifyIncomingCall(calleeId, {
-      type: "incoming_call",
-      callId,
-      fromUserId: callerId,
-      fromName: callerUsername,
-      sentAt: new Date().toISOString()
-    });
+    let sent = 0;
+    try {
+      sent = await this.pushNotifier.notifyIncomingCall(calleeId, {
+        type: "incoming_call",
+        callId,
+        fromUserId: callerId,
+        fromName: callerUsername,
+        sentAt: new Date().toISOString()
+      });
+    } catch {
+      console.error(`[Push] incoming-call push failed for call ${callId}`);
+    }
 
     if (sent === 0) this.pushLimiter.releasePair(callerId, calleeId);
 
     // Still ringing, callee still not connected, and nobody got the push?
     const current = this.state.getCall(callId);
-    if (sent === 0 && current?.state === "ringing" && !this.state.getUser(calleeId)) {
+    if (sent === 0 && current === call && call.state === "ringing" && !this.state.getUser(calleeId)) {
       this.state.removeCall(callId);
       const caller = this.state.getUser(callerId);
       if (caller) {

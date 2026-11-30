@@ -82,7 +82,7 @@ When a `call-request` targets a user who is **not connected** to signaling but h
 |---|---|
 | Callee offline, **no** registered devices | `peer-offline` immediately (unchanged) |
 | Callee offline, push accepted by ≥1 device | nothing yet: the call stays **ringing**, then the normal `call-accepted` / `call-rejected` (`declined`), or `call-rejected` with `reason: "timeout"` after `RING_TIMEOUT_MS` |
-| Callee offline, push failed for every device (FCM not configured, all tokens dead, FCM unreachable) | `peer-offline` (echoing the `call-request` id), same as before push existed |
+| Callee offline, push failed for every device (FCM not configured, all tokens dead, FCM unreachable, sender error) | `peer-offline` as soon as the sends have failed, without waiting for the ring timeout (echoing the `call-request` id), same as before push existed |
 | Someone else calls the same offline callee while it is ringing | `call-rejected` with `reason: "busy"` |
 | Caller is over a push limit (see below) | `error` with `code: "RATE_LIMITED"` (echoing the `call-request` id). No call is created and no push is sent. |
 

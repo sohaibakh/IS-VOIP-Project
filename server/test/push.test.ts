@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { AddressInfo } from "node:net";
 import type Database from "better-sqlite3";
@@ -188,6 +188,65 @@ describe("Push for offline callees (signaling)", () => {
     // Call was cleared: Alice can place a new call straight away
     a.send({ type: "call-request", id: "req_4", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
     expect((await a.next()).type).toBe("peer-offline");
+  });
+
+  it("replies peer-offline at once (not after the ring timeout) when the sender throws, without logging the token", async () => {
+    addDevice(bob.userId, "secret-device-token");
+    fake.results.set("secret-device-token", new Error("boom for secret-device-token"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const a = await connect(alice);
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "req_throw", payload: { callId, calleeId: bob.userId } });
+
+      // Ring timeout is 400 ms: the reply must not wait for it
+      expect(await a.next(200)).toEqual({
+        type: "peer-offline",
+        id: "req_throw",
+        payload: { callId, peerId: bob.userId, reason: "callee-offline" }
+      });
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(alice.userId)).toBe("idle");
+      expect(await a.silentFor(450)).toBe(true); // no late call-rejected
+      expect(repo.getDevicesForUser(bob.userId)).toHaveLength(1);
+
+      expect(errorLog).toHaveBeenCalled();
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret-device-token");
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("keeps ringing when one device throws but another got the push", async () => {
+    addDevice(bob.userId, "broken-phone");
+    addDevice(bob.userId, "good-phone");
+    fake.results.set("broken-phone", new Error("boom"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const a = await connect(alice);
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "req_mix", payload: { callId, calleeId: bob.userId } });
+      expect(await a.silentFor(150)).toBe(true);
+      expect(app.signaling.state.getCall(callId)?.state).toBe("ringing");
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("a failed push doesn't end the call if the callee connected meanwhile", async () => {
+    addDevice(bob.userId, "slow-phone");
+    fake.results.set("slow-phone", "failed");
+    let finishPush = () => {};
+    fake.gate = new Promise((resolve) => (finishPush = resolve));
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+    a.send({ type: "call-request", id: "req_race", payload: { callId, calleeId: bob.userId } });
+
+    const b = await connect(bob);
+    expect((await b.next()).type).toBe("incoming-call");
+    finishPush();
+    expect(await a.silentFor(100)).toBe(true);
+    expect(app.signaling.state.getCall(callId)?.state).toBe("ringing");
   });
 
   it("deletes tokens FCM reports as unregistered and keeps the good ones", async () => {
