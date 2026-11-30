@@ -100,5 +100,5 @@ The caller's UI needs no changes: it already shows "Calling…" until one of the
 
 - **Never commit the service-account file.** `.gitignore` excludes `*firebase-adminsdk*.json`, `*service-account*.json` and `secrets/`. Keep it outside the repo if possible.
 - The server talks to FCM HTTP v1 directly: it signs a JWT with the service account key (`jsonwebtoken`, already a dependency), exchanges it for an OAuth access token at `oauth2.googleapis.com`, and POSTs to `fcm.googleapis.com/v1/projects/<project_id>/messages:send`. No Firebase SDK and no new dependency.
-- Tokens that FCM reports as `UNREGISTERED` (HTTP 404) are deleted from `devices` automatically.
+- A token is deleted from `devices` only when FCM says that token is dead: error code `UNREGISTERED`, or `INVALID_ARGUMENT` with a violation on the `message.token` field. Any other error keeps it, including a 404 without that code (for example a wrong project id).
 - Code: `server/src/push/` (`PushSender` interface, `FcmPushSender`, `LogPushSender`, `PushNotifier`). Tests inject a fake sender via `buildApp({ pushSender })`.

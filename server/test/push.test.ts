@@ -262,6 +262,15 @@ describe("Push for offline callees (signaling)", () => {
     expect(repo.getDevicesForUser(bob.userId).map((d) => d.token)).toEqual(["live-token"]);
   });
 
+  it("keeps tokens when the push fails for any other reason", async () => {
+    addDevice(bob.userId, "kept-token");
+    fake.results.set("kept-token", "failed");
+    const a = await connect(alice);
+    a.send({ type: "call-request", id: "req_keep", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect((await a.next()).type).toBe("peer-offline");
+    expect(repo.getDevicesForUser(bob.userId).map((d) => d.token)).toEqual(["kept-token"]);
+  });
+
   it("times out an unanswered push call with call-rejected (timeout)", async () => {
     addDevice(bob.userId, "bob-phone");
     const a = await connect(alice);
@@ -457,10 +466,42 @@ describe("FcmPushSender", () => {
     expect(calls.filter((c) => c.url.includes("oauth2"))).toHaveLength(1);
   });
 
-  it("maps 404 / UNREGISTERED to 'unregistered'", async () => {
-    const body = JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } });
-    const sender = new FcmPushSender(account, 45, fakeFetch(() => new Response(body, { status: 404 })).fn);
-    expect(await sender.sendIncomingCall("old-token", push)).toBe("unregistered");
+  describe("which FCM errors mean the token is dead", () => {
+    const fcmError = (code: number, details: unknown[], message = "x") => JSON.stringify({ error: { code, message, details } });
+    const badField = (field: string) => ({
+      "@type": "type.googleapis.com/google.rpc.BadRequest",
+      fieldViolations: [{ field, description: "Invalid value" }]
+    });
+
+    async function send(status: number, body: string) {
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const sender = new FcmPushSender(account, 45, fakeFetch(() => new Response(body, { status })).fn);
+        return await sender.sendIncomingCall("some-token", push);
+      } finally {
+        errorLog.mockRestore();
+      }
+    }
+
+    it("dead: UNREGISTERED, or INVALID_ARGUMENT naming the token", async () => {
+      expect(await send(404, fcmError(404, [{ errorCode: "UNREGISTERED" }]))).toBe("unregistered");
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }, badField("message.token")]))).toBe("unregistered");
+    });
+
+    it("kept: 404 for any other reason (e.g. wrong project id)", async () => {
+      expect(await send(404, fcmError(404, []))).toBe("failed");
+      expect(await send(404, "<html>Not Found</html>")).toBe("failed");
+      expect(await send(404, "")).toBe("failed");
+    });
+
+    it("kept: bad payload, wrong sender, quota, server errors, or the word UNREGISTERED in a message", async () => {
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }]))).toBe("failed");
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }, badField("message.android.ttl")]))).toBe("failed");
+      expect(await send(403, fcmError(403, [{ errorCode: "SENDER_ID_MISMATCH" }]))).toBe("failed");
+      expect(await send(429, fcmError(429, [{ errorCode: "QUOTA_EXCEEDED" }]))).toBe("failed");
+      expect(await send(503, fcmError(503, [{ errorCode: "UNAVAILABLE" }]))).toBe("failed");
+      expect(await send(500, fcmError(500, [], "UNREGISTERED"))).toBe("failed");
+    });
   });
 
   it("maps other errors and network failures to 'failed' without throwing", async () => {
