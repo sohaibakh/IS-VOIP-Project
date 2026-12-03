@@ -53,6 +53,21 @@ describe(".env.example", () => {
   });
 });
 
+describe(".env.example web settings", () => {
+  it("lists no VITE_* variables: Vite reads them from web/.env, not the root .env", () => {
+    const example = fs.readFileSync(path.resolve(__dirname, "../..", ".env.example"), "utf8");
+    expect(example).not.toMatch(/^VITE_/m);
+  });
+});
+
+describe("heartbeat and FCM timeouts", () => {
+  it("default to a 15 s heartbeat and a 10 s FCM request timeout, and reject invalid values", () => {
+    const unset = { JWT_SECRET, WS_PING_INTERVAL_MS: undefined, FCM_REQUEST_TIMEOUT_MS: undefined };
+    expect(loadConfig(unset)).toMatchObject({ WS_PING_INTERVAL_MS: 15000, FCM_REQUEST_TIMEOUT_MS: 10000 });
+    expect(() => loadConfig({ ...unset, FCM_REQUEST_TIMEOUT_MS: "0" })).toThrow(/FCM_REQUEST_TIMEOUT_MS/);
+  });
+});
+
 describe("push limits", () => {
   it("default to 5 per minute and 30 seconds per pair, and reject invalid values", () => {
     const unset = { JWT_SECRET, PUSH_MAX_PER_CALLER_PER_MINUTE: undefined, PUSH_PAIR_COOLDOWN_MS: undefined };

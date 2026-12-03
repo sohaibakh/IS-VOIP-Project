@@ -466,6 +466,38 @@ describe("FcmPushSender", () => {
     expect(calls.filter((c) => c.url.includes("oauth2"))).toHaveLength(1);
   });
 
+  it("gives up on a hung FCM request after the timeout and reports a failed push", async () => {
+    const calls: string[] = [];
+    // OAuth answers at once; FCM never answers, but honours the abort signal like real fetch
+    const fn = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push(String(url));
+      if (String(url).includes("oauth2")) {
+        return new Response(JSON.stringify({ access_token: "ya29.fake", expires_in: 3600 }), { status: 200 });
+      }
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    }) as typeof fetch;
+    const sender = new FcmPushSender(account, 45, fn, 50);
+
+    const started = Date.now();
+    expect(await sender.sendIncomingCall("device-token", push)).toBe("failed");
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("puts a timeout on the OAuth token request too", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const fn = (async (_url: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+    const sender = new FcmPushSender(account, 45, fn, 50);
+
+    expect(await sender.sendIncomingCall("device-token", push)).toBe("failed");
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
+
   describe("which FCM errors mean the token is dead", () => {
     const fcmError = (code: number, details: unknown[], message = "x") => JSON.stringify({ error: { code, message, details } });
     const badField = (field: string) => ({

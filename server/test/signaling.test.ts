@@ -694,7 +694,7 @@ describe("WebSocket Signaling Server", () => {
     }
   });
 
-  it("11. ping/pong terminates socket missing two pongs and executes disconnect cleanup", async () => {
+  it("11. ping/pong terminates a socket that missed a pong and executes disconnect cleanup", async () => {
     const pingApp = await buildApp({
       config: testConfig,
       pushSender: new FakePushSender(),
@@ -729,7 +729,7 @@ describe("WebSocket Signaling Server", () => {
       // Prevent Bob from replying to pings (simulate unresponsive socket)
       bob.ws.pong = () => {};
 
-      // Bob should be terminated after missing 2 pongs (~150ms)
+      // Bob should be terminated once a ping goes unanswered (~100ms)
       const closeInfo = await bob.waitForClose(3000);
       expect(closeInfo).toBeDefined();
 
@@ -890,5 +890,24 @@ describe("WebSocket Signaling Server", () => {
     } finally {
       await pingApp.close();
     }
+  });
+
+  it("app.close() closes connected WebSockets instead of waiting for them", async () => {
+    const closeApp = await buildApp({ config: testConfig, pushSender: new FakePushSender(), db: createTestDatabase() });
+    await closeApp.listen({ port: 0, host: "127.0.0.1" });
+    const port = (closeApp.server.address() as AddressInfo).port;
+
+    const alice = new TestWsClient(`ws://127.0.0.1:${port}/ws`);
+    await alice.waitForOpen();
+    alice.send({ type: "auth", id: "a_auth", payload: { token: tokenAlice } });
+    await alice.nextMessage();
+
+    // Before the fix this hung until the client disconnected by itself
+    const closed = await Promise.race([
+      closeApp.close().then(() => "closed"),
+      new Promise((r) => setTimeout(() => r("timed out"), 3000))
+    ]);
+    expect(closed).toBe("closed");
+    await alice.waitForClose(1000);
   });
 });
