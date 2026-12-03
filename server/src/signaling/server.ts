@@ -753,8 +753,11 @@ export class SignalingServer {
           continue;
         }
 
+        // Still no pong for the previous ping: the peer is gone (e.g. a phone that
+        // lost its network without closing the socket). Drop it now so callers
+        // get the push path instead of ringing a dead socket.
         const missed = this.clientMissedPongs.get(client) ?? 0;
-        if (missed >= 2) {
+        if (missed >= 1) {
           client.terminate();
           continue;
         }

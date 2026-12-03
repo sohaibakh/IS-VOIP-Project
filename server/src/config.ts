@@ -65,7 +65,9 @@ const EnvSchema = z.object({
   RATE_LIMIT_MAX_AUTH: z.coerce.number().int().positive().default(10),
   RATE_LIMIT_WINDOW_AUTH: z.string().default("1 minute"),
   RING_TIMEOUT_MS: z.coerce.number().int().positive().default(45000),
-  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(30000),
+  // Heartbeat: a socket that doesn't answer one ping by the next one is dropped,
+  // so a phone that lost its network counts as offline after at most 2 intervals.
+  WS_PING_INTERVAL_MS: z.coerce.number().int().positive().default(15000),
   // STUN/TURN servers handed to clients by GET /api/ice-config.
   // Must match infra/turnserver.conf (static long-term credentials).
   STUN_URLS: urlList(/^stuns?:/, "STUN_URLS entries must start with stun: or stuns:"),
