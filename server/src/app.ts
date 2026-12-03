@@ -72,7 +72,10 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
 
   app.decorate("signaling", signaling);
 
-  app.addHook("onClose", async () => {
+  // preClose runs before Fastify closes the HTTP server. The HTTP server waits for
+  // every open connection, including upgraded WebSockets, so close those first or
+  // app.close() hangs while any client is connected.
+  app.addHook("preClose", async () => {
     await signaling.close();
   });
 
