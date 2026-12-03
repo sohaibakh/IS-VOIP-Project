@@ -97,6 +97,7 @@ The caller's UI needs no changes: it already shows "Calling…" until one of the
 | `FCM_SERVICE_ACCOUNT_PATH` | Path to the Firebase service-account JSON (Firebase console → Project settings → Service accounts → Generate new private key). **Unset = push disabled**: the server logs instead of sending, and callers get `peer-offline` as before. |
 | `PUSH_MAX_PER_CALLER_PER_MINUTE` | Push-triggering calls allowed per caller per 60 seconds (default 5) |
 | `PUSH_PAIR_COOLDOWN_MS` | Minimum time between pushes from one caller to the same callee (default 30000) |
+| `FCM_REQUEST_TIMEOUT_MS` | Give up on a request to Google (OAuth token or FCM send) after this long (default 10000). A timed-out send counts as a failed push, so the caller gets `peer-offline` |
 
 - **Never commit the service-account file.** `.gitignore` excludes `*firebase-adminsdk*.json`, `*service-account*.json` and `secrets/`. Keep it outside the repo if possible.
 - The server talks to FCM HTTP v1 directly: it signs a JWT with the service account key (`jsonwebtoken`, already a dependency), exchanges it for an OAuth access token at `oauth2.googleapis.com`, and POSTs to `fcm.googleapis.com/v1/projects/<project_id>/messages:send`. No Firebase SDK and no new dependency.

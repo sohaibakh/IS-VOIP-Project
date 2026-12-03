@@ -77,6 +77,8 @@ const EnvSchema = z.object({
 
   // Path to the Firebase service-account JSON. Unset = push disabled (logs only).
   FCM_SERVICE_ACCOUNT_PATH: optionalString,
+  // Give up on a request to Google (OAuth token or FCM send) after this long
+  FCM_REQUEST_TIMEOUT_MS: z.coerce.number().int().positive().default(10000),
 
   // Limits on calls that trigger a push, so nobody can spam phones
   PUSH_MAX_PER_CALLER_PER_MINUTE: z.coerce.number().int().positive().default(5),

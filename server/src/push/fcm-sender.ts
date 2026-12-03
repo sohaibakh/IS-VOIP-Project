@@ -64,10 +64,11 @@ export class FcmPushSender implements PushSender {
   constructor(
     private account: ServiceAccount,
     private ringTtlSeconds: number,
-    private fetchFn: typeof fetch = fetch
+    private fetchFn: typeof fetch = fetch,
+    private requestTimeoutMs = 10_000
   ) {}
 
-  static fromFile(path: string, ringTtlSeconds: number): FcmPushSender {
+  static fromFile(path: string, ringTtlSeconds: number, requestTimeoutMs?: number): FcmPushSender {
     let raw: unknown;
     try {
       raw = JSON.parse(fs.readFileSync(path, "utf8"));
@@ -78,7 +79,7 @@ export class FcmPushSender implements PushSender {
     if (!parsed.success) {
       throw new Error("FCM_SERVICE_ACCOUNT_PATH: file is not a Firebase service-account JSON");
     }
-    return new FcmPushSender(parsed.data, ringTtlSeconds);
+    return new FcmPushSender(parsed.data, ringTtlSeconds, fetch, requestTimeoutMs);
   }
 
   private async getAccessToken(): Promise<string> {
@@ -96,6 +97,8 @@ export class FcmPushSender implements PushSender {
 
     const res = await this.fetchFn(TOKEN_URL, {
       method: "POST",
+      // A hung request to Google must not hold the call until the ring timeout
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -120,6 +123,7 @@ export class FcmPushSender implements PushSender {
         `https://fcm.googleapis.com/v1/projects/${this.account.project_id}/messages:send`,
         {
           method: "POST",
+          signal: AbortSignal.timeout(this.requestTimeoutMs),
           headers: {
             authorization: `Bearer ${accessToken}`,
             "content-type": "application/json"
