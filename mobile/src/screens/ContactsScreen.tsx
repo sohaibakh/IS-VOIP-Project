@@ -1,0 +1,167 @@
+import { useCallback, useEffect, useState } from "react";
+import { FlatList, Pressable, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
+import { Ionicons } from "@expo/vector-icons";
+import type { Contact } from "@securecall/shared";
+import type { ConnectionState } from "@securecall/client-core";
+import type { Clients } from "../client";
+import { colors, radius, spacing, type } from "../theme";
+import { Avatar, Button, ErrorText, Field } from "../ui";
+
+interface Props {
+  clients: Clients;
+  onCall: (contact: Contact) => void;
+  onLogout: () => void;
+}
+
+export function ContactsScreen({ clients, onCall, onLogout }: Props) {
+  const { api, signaling } = clients;
+  const [contacts, setContacts] = useState<Contact[]>([]);
+  const [refreshing, setRefreshing] = useState(false);
+  const [connection, setConnection] = useState<ConnectionState>(signaling.getState());
+  const [newContact, setNewContact] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    setRefreshing(true);
+    try {
+      setContacts(await api.getContacts());
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not load contacts");
+    } finally {
+      setRefreshing(false);
+    }
+  }, [api]);
+
+  useEffect(() => {
+    refresh();
+    return signaling.onStateChange(setConnection);
+  }, [refresh, signaling]);
+
+  async function addContact() {
+    if (!newContact.trim()) return;
+    setAdding(true);
+    try {
+      const contact = await api.addContact(newContact.trim());
+      setContacts((list) => [...list.filter((c) => c.userId !== contact.userId), contact]);
+      setNewContact("");
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not add contact");
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  async function shareInvite() {
+    try {
+      const { code } = await api.createInvite();
+      await Share.share({ message: `Join me on SecureCall. Invite code: ${code}` });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Could not create invite");
+    }
+  }
+
+  const online = connection === "authenticated";
+
+  return (
+    <View style={styles.container}>
+      <View style={styles.header}>
+        <View style={{ gap: spacing.xs }}>
+          <Text style={type.title}>Contacts</Text>
+          <View style={styles.status}>
+            <View style={[styles.dot, { backgroundColor: online ? colors.accent : colors.warning }]} />
+            <Text style={type.caption}>
+              {api.getCurrentUser()?.username} · {online ? "Online" : "Connecting…"}
+            </Text>
+          </View>
+        </View>
+        <View style={styles.headerActions}>
+          <IconButton icon="person-add-outline" label="Share invite" onPress={shareInvite} />
+          <IconButton icon="log-out-outline" label="Sign out" onPress={onLogout} />
+        </View>
+      </View>
+
+      <View style={styles.addRow}>
+        <View style={{ flex: 1 }}>
+          <Field label="Add contact" value={newContact} onChangeText={setNewContact} placeholder="Username" onSubmitEditing={addContact} />
+        </View>
+        <View style={{ justifyContent: "flex-end" }}>
+          <Button title="Add" variant="secondary" onPress={addContact} loading={adding} />
+        </View>
+      </View>
+      <ErrorText>{error}</ErrorText>
+
+      <FlatList
+        data={contacts}
+        keyExtractor={(c) => c.userId}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />}
+        ItemSeparatorComponent={() => <View style={styles.separator} />}
+        contentContainerStyle={contacts.length === 0 && styles.emptyContainer}
+        ListEmptyComponent={
+          refreshing ? null : (
+            <View style={styles.empty}>
+              <Ionicons name="people-outline" size={40} color={colors.textMuted} />
+              <Text style={type.heading}>No contacts yet</Text>
+              <Text style={[type.caption, { textAlign: "center" }]}>Add someone by username, or share an invite code.</Text>
+            </View>
+          )
+        }
+        renderItem={({ item }) => (
+          <View style={styles.row}>
+            <Avatar name={item.username} />
+            <Text style={[type.body, { flex: 1 }]}>{item.username}</Text>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Call ${item.username}`}
+              disabled={!online}
+              onPress={() => onCall(item)}
+              style={({ pressed }) => [styles.callButton, { opacity: !online ? 0.4 : pressed ? 0.8 : 1 }]}
+            >
+              <Ionicons name="call" size={20} color={colors.accentText} />
+            </Pressable>
+          </View>
+        )}
+      />
+    </View>
+  );
+}
+
+function IconButton(props: { icon: keyof typeof Ionicons.glyphMap; label: string; onPress: () => void }) {
+  return (
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel={props.label}
+      onPress={props.onPress}
+      hitSlop={8}
+      style={({ pressed }) => [styles.iconButton, { opacity: pressed ? 0.7 : 1 }]}
+    >
+      <Ionicons name={props.icon} size={22} color={colors.text} />
+    </Pressable>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.lg, gap: spacing.lg },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  headerActions: { flexDirection: "row", gap: spacing.sm },
+  iconButton: {
+    width: 44,
+    height: 44,
+    borderRadius: radius.md,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: "center",
+    justifyContent: "center"
+  },
+  status: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
+  dot: { width: 8, height: 8, borderRadius: 4 },
+  addRow: { flexDirection: "row", gap: spacing.md },
+  row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },
+  separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
+  callButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
+  emptyContainer: { flexGrow: 1 },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, paddingBottom: 80 }
+});

@@ -17,7 +17,7 @@ The exact types are in [`src/platform.ts`](src/platform.ts). They are small stru
 
 ### API client
 
-`register`, `login`, `getContacts`, `addContact`, `createInvite`, `setSession`, `clearSession`, `getToken`, `getCurrentUser`, `isAuthenticated`. Failures throw `ApiError` (`statusCode`, `errorCode`, `message`). Responses are validated with the zod schemas in `@securecall/shared`.
+`register`, `login`, `getContacts`, `addContact`, `createInvite`, `getIceConfig`, `setSession`, `clearSession`, `getToken`, `getCurrentUser`, `isAuthenticated`. Failures throw `ApiError` (`statusCode`, `errorCode`, `message`). Responses are validated with the zod schemas in `@securecall/shared`.
 
 ### Signaling client
 
@@ -31,7 +31,7 @@ States: `idle` → `calling` or `ringing` → `connecting` → `in-call` → `en
 
 ## Using it on React Native
 
-Not tested on a device yet. Names such as `secureStorage` stand for whatever mobile chooses.
+The real wiring is in [`mobile/src/platform.ts`](../../mobile/src/platform.ts) and [`mobile/src/client.ts`](../../mobile/src/client.ts) (`expo-secure-store`, `expo-crypto`, `react-native-webrtc`).
 
 ```ts
 const storage = await loadAsyncStorage(secureStorage); // { getItem, setItem, removeItem } returning promises

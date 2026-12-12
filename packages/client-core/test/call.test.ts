@@ -377,4 +377,13 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
     );
     expect(callManager.getState()).toBe("calling");
   });
+
+  it("11. ignores a repeated incoming-call with the same callId", () => {
+    const callId = "22222222-2222-4222-8222-222222222222";
+    signaling.emit("incoming-call", { callId, callerId: "abc", callerUsername: "alice" });
+    signaling.emit("incoming-call", { callId, callerId: "abc", callerUsername: "alice" });
+
+    expect(callManager.getState()).toBe("ringing");
+    expect(signaling.sentMessages).toHaveLength(0);
+  });
 });

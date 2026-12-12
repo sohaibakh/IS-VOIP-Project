@@ -229,6 +229,9 @@ export class CallManager {
 
   // --- INCOMING CALL (CALLEE) ---
   private handleIncomingCall(callId: string, callerId: string, callerUsername: string): void {
+    // The server can resend incoming-call after a reconnect; don't reject our own call as "busy"
+    if (this.context?.callId === callId) return;
+
     if (this.state !== "idle") {
       // Auto-reject if already in another call or calling
       this.signaling.sendCallReject(callId, "busy");

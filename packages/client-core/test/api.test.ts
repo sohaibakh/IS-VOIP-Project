@@ -120,6 +120,21 @@ describe("ApiClient", () => {
     );
   });
 
+  it("getIceConfig returns the validated server list with auth", async () => {
+    const iceServers = [{ urls: ["turn:192.168.1.20:3478"], username: "u", credential: "c" }];
+    fetchMock.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ iceServers }) });
+    client.setSession({
+      token: "token-abc-123",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+
+    await expect(client.getIceConfig()).resolves.toEqual(iceServers);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:3000/api/ice-config",
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token-abc-123" }) })
+    );
+  });
+
   it("clearSession removes in-memory and stored token", () => {
     client.setSession({
       token: "token-to-delete",

@@ -3,13 +3,15 @@ import {
   ContactsListResponseSchema,
   AddContactResponseSchema,
   CreateInviteResponseSchema,
+  IceConfigResponseSchema,
   ApiErrorResponseSchema,
   type RegisterRequest,
   type LoginRequest,
   type AuthResponse,
   type AuthUser,
   type Contact,
-  type CreateInviteResponse
+  type CreateInviteResponse,
+  type IceServer
 } from "@securecall/shared";
 import type { FetchFn, FetchInit, FetchResponse, SessionStorageLike } from "./platform.js";
 
@@ -235,6 +237,20 @@ export class ApiClient {
     }
 
     return parsed.data;
+  }
+
+  /** STUN/TURN servers from the server, so clients don't hardcode TURN credentials. */
+  public async getIceConfig(): Promise<IceServer[]> {
+    const rawData = await this.request<unknown>("/api/ice-config", {
+      method: "GET"
+    }, true);
+
+    const parsed = IceConfigResponseSchema.safeParse(rawData);
+    if (!parsed.success) {
+      throw new ApiError("Invalid response structure from ice-config endpoint", 500, "SCHEMA_VALIDATION_ERROR");
+    }
+
+    return parsed.data.iceServers;
   }
 }
 

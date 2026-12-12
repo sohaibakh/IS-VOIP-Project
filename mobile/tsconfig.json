@@ -1,0 +1,14 @@
+{
+  "extends": "expo/tsconfig.base",
+  "compilerOptions": {
+    "strict": true,
+    "baseUrl": ".",
+    // Typecheck against source, like web. Metro loads the built dist/ at runtime.
+    "paths": {
+      "@securecall/client-core": ["../packages/client-core/src/index.ts"],
+      "@securecall/shared": ["../packages/shared/src/index.ts"]
+    }
+  },
+  "include": ["**/*.ts", "**/*.tsx"],
+  "exclude": ["node_modules", "android"]
+}
