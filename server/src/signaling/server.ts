@@ -10,12 +10,15 @@ import {
 import type { Config } from "../config.js";
 import { SignalingState } from "./state.js";
 import type { PushNotifier } from "../push/notifier.js";
+import { PushRateLimiter } from "../push/rate-limiter.js";
 import type { AuthenticatedUser } from "./types.js";
 
 export interface SignalingServerOptions {
   server?: HttpServer;
   path?: string;
   config: Config;
+  /** Is this user id still in the database? A JWT outlives a deleted account. */
+  userExists: (userId: string) => boolean;
   authTimeoutMs?: number;
   ringTimeoutMs?: number;
   pingIntervalMs?: number;
@@ -28,20 +31,27 @@ export class SignalingServer {
   public wss: WebSocketServer;
   public state: SignalingState;
   private config: Config;
+  private userExists: (userId: string) => boolean;
   private authTimeoutMs: number;
   private ringTimeoutMs: number;
   private pingIntervalMs: number;
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private clientMissedPongs = new WeakMap<WebSocket, number>();
   private pushNotifier?: PushNotifier;
+  private pushLimiter: PushRateLimiter;
 
   constructor(options: SignalingServerOptions) {
     this.config = options.config;
+    this.userExists = options.userExists;
     this.authTimeoutMs = options.authTimeoutMs ?? 5000;
     this.ringTimeoutMs = options.ringTimeoutMs ?? this.config.RING_TIMEOUT_MS;
     this.pingIntervalMs = options.pingIntervalMs ?? this.config.WS_PING_INTERVAL_MS;
     this.state = options.state ?? new SignalingState();
     this.pushNotifier = options.pushNotifier;
+    this.pushLimiter = new PushRateLimiter({
+      maxPerMinute: this.config.PUSH_MAX_PER_CALLER_PER_MINUTE,
+      pairCooldownMs: this.config.PUSH_PAIR_COOLDOWN_MS
+    });
 
     this.wss = new WebSocketServer({
       server: options.server,
@@ -141,6 +151,20 @@ export class SignalingServer {
           return;
         }
 
+        if (!this.userExists(tokenPayload.userId)) {
+          this.send(ws, {
+            type: "auth-error",
+            id: parsedAuth.data.id,
+            payload: {
+              code: "USER_NOT_FOUND",
+              message: "This account no longer exists."
+            }
+          });
+          clearTimeout(authTimer);
+          ws.close(4003, "User not found");
+          return;
+        }
+
         clearTimeout(authTimer);
         isAuthenticated = true;
 
@@ -152,6 +176,8 @@ export class SignalingServer {
         };
 
         const existing = this.state.addUser(currentUser);
+        // A reconnect takes over whatever call the old socket was in
+        currentUser.callId = existing?.callId ?? null;
         if (existing && existing.ws !== ws && existing.ws.readyState === WebSocket.OPEN) {
           existing.ws.close(4000, "Replaced by new connection");
         }
@@ -253,11 +279,22 @@ export class SignalingServer {
 
           // Offline callee with registered phones: keep ringing and send a push
           if (!callee && this.pushNotifier?.hasDevices(calleeId)) {
+            if (!this.pushLimiter.tryAcquire(currentUser.userId, calleeId)) {
+              this.send(ws, {
+                type: "error",
+                id: msg.id,
+                payload: {
+                  code: "RATE_LIMITED",
+                  message: "Too many calls to offline users, try again later",
+                  callId
+                }
+              });
+              return;
+            }
+
             this.state.createCall(callId, currentUser.userId, calleeId, msg.id);
             this.startRingTimer(callId);
-            this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId).catch((err) => {
-              console.error(`[Push] incoming-call push failed: ${err instanceof Error ? err.message : String(err)}`);
-            });
+            void this.pushIncomingCall(callId, currentUser.userId, currentUser.username, calleeId);
             return;
           }
 
@@ -578,7 +615,9 @@ export class SignalingServer {
 
     const cleanup = () => {
       clearTimeout(authTimer);
-      if (currentUser) {
+      // Only the socket that is still registered for this user may clean up. A
+      // replaced socket closing late must not end the call or drop the new socket.
+      if (currentUser && this.state.getUser(currentUser.userId)?.ws === ws) {
         const call = this.state.getCallForUser(currentUser.userId);
         if (call) {
           const targetPeerId = currentUser.userId === call.callerId ? call.calleeId : call.callerId;
@@ -656,17 +695,24 @@ export class SignalingServer {
     if (!call || !this.pushNotifier) return;
     const callerRequestId = call.callerRequestId;
 
-    const sent = await this.pushNotifier.notifyIncomingCall(calleeId, {
-      type: "incoming_call",
-      callId,
-      fromUserId: callerId,
-      fromName: callerUsername,
-      sentAt: new Date().toISOString()
-    });
+    let sent = 0;
+    try {
+      sent = await this.pushNotifier.notifyIncomingCall(calleeId, {
+        type: "incoming_call",
+        callId,
+        fromUserId: callerId,
+        fromName: callerUsername,
+        sentAt: new Date().toISOString()
+      });
+    } catch {
+      console.error(`[Push] incoming-call push failed for call ${callId}`);
+    }
+
+    if (sent === 0) this.pushLimiter.releasePair(callerId, calleeId);
 
     // Still ringing, callee still not connected, and nobody got the push?
     const current = this.state.getCall(callId);
-    if (sent === 0 && current?.state === "ringing" && !this.state.getUser(calleeId)) {
+    if (sent === 0 && current === call && call.state === "ringing" && !this.state.getUser(calleeId)) {
       this.state.removeCall(callId);
       const caller = this.state.getUser(callerId);
       if (caller) {
@@ -707,8 +753,11 @@ export class SignalingServer {
           continue;
         }
 
+        // Still no pong for the previous ping: the peer is gone (e.g. a phone that
+        // lost its network without closing the socket). Drop it now so callers
+        // get the push path instead of ringing a dead socket.
         const missed = this.clientMissedPongs.get(client) ?? 0;
-        if (missed >= 2) {
+        if (missed >= 1) {
           client.terminate();
           continue;
         }

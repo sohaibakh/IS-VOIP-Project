@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, afterEach } from "vitest";
+import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import type { FastifyInstance } from "fastify";
 import type { AddressInfo } from "node:net";
 import type Database from "better-sqlite3";
@@ -15,21 +15,9 @@ import {
   createPushSender,
   FcmPushSender,
   LogPushSender,
-  type IncomingCallPush,
-  type PushResult,
-  type PushSender
+  type IncomingCallPush
 } from "../src/push/index.js";
-
-/** Records every push and answers with a per-token result (default "sent"). */
-class FakePushSender implements PushSender {
-  public sent: Array<{ token: string; push: IncomingCallPush }> = [];
-  public results = new Map<string, PushResult>();
-
-  async sendIncomingCall(token: string, push: IncomingCallPush): Promise<PushResult> {
-    this.sent.push({ token, push });
-    return this.results.get(token) ?? "sent";
-  }
-}
+import { FakePushSender } from "./fake-push-sender.js";
 
 /** Minimal WebSocket test client with a message queue. */
 class Client {
@@ -120,7 +108,12 @@ describe("Push for offline callees (signaling)", () => {
 
     fake = new FakePushSender();
     app = await buildApp({
-      config: loadConfig({ JWT_SECRET, SQLITE_DB_PATH: ":memory:" }),
+      config: loadConfig({
+        JWT_SECRET,
+        SQLITE_DB_PATH: ":memory:",
+        PUSH_MAX_PER_CALLER_PER_MINUTE: "3",
+        PUSH_PAIR_COOLDOWN_MS: "30000"
+      }),
       db,
       pushSender: fake,
       signalingRingTimeoutMs: 400
@@ -197,6 +190,65 @@ describe("Push for offline callees (signaling)", () => {
     expect((await a.next()).type).toBe("peer-offline");
   });
 
+  it("replies peer-offline at once (not after the ring timeout) when the sender throws, without logging the token", async () => {
+    addDevice(bob.userId, "secret-device-token");
+    fake.results.set("secret-device-token", new Error("boom for secret-device-token"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const a = await connect(alice);
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "req_throw", payload: { callId, calleeId: bob.userId } });
+
+      // Ring timeout is 400 ms: the reply must not wait for it
+      expect(await a.next(200)).toEqual({
+        type: "peer-offline",
+        id: "req_throw",
+        payload: { callId, peerId: bob.userId, reason: "callee-offline" }
+      });
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(alice.userId)).toBe("idle");
+      expect(await a.silentFor(450)).toBe(true); // no late call-rejected
+      expect(repo.getDevicesForUser(bob.userId)).toHaveLength(1);
+
+      expect(errorLog).toHaveBeenCalled();
+      expect(JSON.stringify(errorLog.mock.calls)).not.toContain("secret-device-token");
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("keeps ringing when one device throws but another got the push", async () => {
+    addDevice(bob.userId, "broken-phone");
+    addDevice(bob.userId, "good-phone");
+    fake.results.set("broken-phone", new Error("boom"));
+    const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const a = await connect(alice);
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "req_mix", payload: { callId, calleeId: bob.userId } });
+      expect(await a.silentFor(150)).toBe(true);
+      expect(app.signaling.state.getCall(callId)?.state).toBe("ringing");
+    } finally {
+      errorLog.mockRestore();
+    }
+  });
+
+  it("a failed push doesn't end the call if the callee connected meanwhile", async () => {
+    addDevice(bob.userId, "slow-phone");
+    fake.results.set("slow-phone", "failed");
+    let finishPush = () => {};
+    fake.gate = new Promise((resolve) => (finishPush = resolve));
+    const a = await connect(alice);
+    const callId = crypto.randomUUID();
+    a.send({ type: "call-request", id: "req_race", payload: { callId, calleeId: bob.userId } });
+
+    const b = await connect(bob);
+    expect((await b.next()).type).toBe("incoming-call");
+    finishPush();
+    expect(await a.silentFor(100)).toBe(true);
+    expect(app.signaling.state.getCall(callId)?.state).toBe("ringing");
+  });
+
   it("deletes tokens FCM reports as unregistered and keeps the good ones", async () => {
     addDevice(bob.userId, "dead-token");
     addDevice(bob.userId, "live-token");
@@ -208,6 +260,15 @@ describe("Push for offline callees (signaling)", () => {
 
     expect(fake.sent.map((s) => s.token).sort()).toEqual(["dead-token", "live-token"]);
     expect(repo.getDevicesForUser(bob.userId).map((d) => d.token)).toEqual(["live-token"]);
+  });
+
+  it("keeps tokens when the push fails for any other reason", async () => {
+    addDevice(bob.userId, "kept-token");
+    fake.results.set("kept-token", "failed");
+    const a = await connect(alice);
+    a.send({ type: "call-request", id: "req_keep", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+    expect((await a.next()).type).toBe("peer-offline");
+    expect(repo.getDevicesForUser(bob.userId).map((d) => d.token)).toEqual(["kept-token"]);
   });
 
   it("times out an unanswered push call with call-rejected (timeout)", async () => {
@@ -254,6 +315,79 @@ describe("Push for offline callees (signaling)", () => {
     a.send({ type: "call-request", id: "req_9", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
     expect((await b.next()).type).toBe("incoming-call");
     expect(fake.sent).toHaveLength(0);
+  });
+
+  describe("rate limits", () => {
+    /** Calls a user and hangs up again, checking that the caller got no reply. */
+    async function callAndHangUp(client: Client, calleeId: string): Promise<void> {
+      const callId = crypto.randomUUID();
+      client.send({ type: "call-request", id: "rl", payload: { callId, calleeId } });
+      client.send({ type: "hangup", id: "rl_hup", payload: { callId, reason: "user-ended" } });
+      expect(await client.silentFor(60)).toBe(true);
+    }
+
+    it("sends one push per caller-callee pair within the cooldown, then RATE_LIMITED", async () => {
+      addDevice(bob.userId, "bob-phone");
+      const a = await connect(alice);
+      await callAndHangUp(a, bob.userId);
+
+      const callId = crypto.randomUUID();
+      a.send({ type: "call-request", id: "again", payload: { callId, calleeId: bob.userId } });
+      const reply = await a.next();
+      expect(reply.type).toBe("error");
+      expect(reply.id).toBe("again");
+      expect(reply.payload).toMatchObject({ code: "RATE_LIMITED", callId });
+
+      // No call was created and nothing more was pushed
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(alice.userId)).toBe("idle");
+      expect(fake.sent).toHaveLength(1);
+
+      // Reconnecting doesn't reset the limit; another caller is unaffected
+      a.ws.terminate();
+      const a2 = await connect(alice);
+      a2.send({ type: "call-request", id: "re", payload: { callId: crypto.randomUUID(), calleeId: bob.userId } });
+      expect((await a2.next()).payload.code).toBe("RATE_LIMITED");
+      const c = await connect(charlie);
+      await callAndHangUp(c, bob.userId);
+      expect(fake.sent).toHaveLength(2);
+    });
+
+    it("limits pushes per caller per minute across callees", async () => {
+      const callees = ["b1x", "b2x", "b3x", "b4x"].map((name, i) => {
+        const userId = crypto.randomUUID();
+        repo.createInviteCode(`RL_${i}`);
+        repo.registerUserWithInvite({ userId, username: name, passwordHash: "x", inviteCode: `RL_${i}` });
+        addDevice(userId, `${name}-phone`);
+        return userId;
+      });
+      const a = await connect(alice);
+      for (const id of callees.slice(0, 3)) await callAndHangUp(a, id);
+
+      a.send({ type: "call-request", id: "4th", payload: { callId: crypto.randomUUID(), calleeId: callees[3] } });
+      expect((await a.next()).payload.code).toBe("RATE_LIMITED");
+      expect(fake.sent).toHaveLength(3);
+    });
+
+    it("doesn't limit calls that trigger no push", async () => {
+      const a = await connect(alice);
+      // Offline without devices: always peer-offline
+      for (let i = 0; i < 5; i++) {
+        a.send({ type: "call-request", id: `off${i}`, payload: { callId: crypto.randomUUID(), calleeId: charlie.userId } });
+        expect((await a.next()).type).toBe("peer-offline");
+      }
+      // Online: always rings
+      addDevice(bob.userId, "bob-phone");
+      const b = await connect(bob);
+      for (let i = 0; i < 5; i++) {
+        const callId = crypto.randomUUID();
+        a.send({ type: "call-request", id: `on${i}`, payload: { callId, calleeId: bob.userId } });
+        expect((await b.next()).type).toBe("incoming-call");
+        a.send({ type: "hangup", id: `h${i}`, payload: { callId, reason: "user-ended" } });
+        expect((await b.next()).type).toBe("hangup");
+      }
+      expect(fake.sent).toHaveLength(0);
+    });
   });
 
   it("caller hanging up while ringing cancels the pending call", async () => {
@@ -332,10 +466,74 @@ describe("FcmPushSender", () => {
     expect(calls.filter((c) => c.url.includes("oauth2"))).toHaveLength(1);
   });
 
-  it("maps 404 / UNREGISTERED to 'unregistered'", async () => {
-    const body = JSON.stringify({ error: { status: "NOT_FOUND", details: [{ errorCode: "UNREGISTERED" }] } });
-    const sender = new FcmPushSender(account, 45, fakeFetch(() => new Response(body, { status: 404 })).fn);
-    expect(await sender.sendIncomingCall("old-token", push)).toBe("unregistered");
+  it("gives up on a hung FCM request after the timeout and reports a failed push", async () => {
+    const calls: string[] = [];
+    // OAuth answers at once; FCM never answers, but honours the abort signal like real fetch
+    const fn = (async (url: string | URL | Request, init?: RequestInit) => {
+      calls.push(String(url));
+      if (String(url).includes("oauth2")) {
+        return new Response(JSON.stringify({ access_token: "ya29.fake", expires_in: 3600 }), { status: 200 });
+      }
+      return new Promise<Response>((_, reject) => {
+        init?.signal?.addEventListener("abort", () => reject(init.signal!.reason));
+      });
+    }) as typeof fetch;
+    const sender = new FcmPushSender(account, 45, fn, 50);
+
+    const started = Date.now();
+    expect(await sender.sendIncomingCall("device-token", push)).toBe("failed");
+    expect(Date.now() - started).toBeLessThan(2000);
+    expect(calls).toHaveLength(2);
+  });
+
+  it("puts a timeout on the OAuth token request too", async () => {
+    const signals: Array<AbortSignal | null | undefined> = [];
+    const fn = (async (_url: string | URL | Request, init?: RequestInit) => {
+      signals.push(init?.signal);
+      return new Response("{}", { status: 500 });
+    }) as typeof fetch;
+    const sender = new FcmPushSender(account, 45, fn, 50);
+
+    expect(await sender.sendIncomingCall("device-token", push)).toBe("failed");
+    expect(signals[0]).toBeInstanceOf(AbortSignal);
+  });
+
+  describe("which FCM errors mean the token is dead", () => {
+    const fcmError = (code: number, details: unknown[], message = "x") => JSON.stringify({ error: { code, message, details } });
+    const badField = (field: string) => ({
+      "@type": "type.googleapis.com/google.rpc.BadRequest",
+      fieldViolations: [{ field, description: "Invalid value" }]
+    });
+
+    async function send(status: number, body: string) {
+      const errorLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      try {
+        const sender = new FcmPushSender(account, 45, fakeFetch(() => new Response(body, { status })).fn);
+        return await sender.sendIncomingCall("some-token", push);
+      } finally {
+        errorLog.mockRestore();
+      }
+    }
+
+    it("dead: UNREGISTERED, or INVALID_ARGUMENT naming the token", async () => {
+      expect(await send(404, fcmError(404, [{ errorCode: "UNREGISTERED" }]))).toBe("unregistered");
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }, badField("message.token")]))).toBe("unregistered");
+    });
+
+    it("kept: 404 for any other reason (e.g. wrong project id)", async () => {
+      expect(await send(404, fcmError(404, []))).toBe("failed");
+      expect(await send(404, "<html>Not Found</html>")).toBe("failed");
+      expect(await send(404, "")).toBe("failed");
+    });
+
+    it("kept: bad payload, wrong sender, quota, server errors, or the word UNREGISTERED in a message", async () => {
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }]))).toBe("failed");
+      expect(await send(400, fcmError(400, [{ errorCode: "INVALID_ARGUMENT" }, badField("message.android.ttl")]))).toBe("failed");
+      expect(await send(403, fcmError(403, [{ errorCode: "SENDER_ID_MISMATCH" }]))).toBe("failed");
+      expect(await send(429, fcmError(429, [{ errorCode: "QUOTA_EXCEEDED" }]))).toBe("failed");
+      expect(await send(503, fcmError(503, [{ errorCode: "UNAVAILABLE" }]))).toBe("failed");
+      expect(await send(500, fcmError(500, [], "UNREGISTERED"))).toBe("failed");
+    });
   });
 
   it("maps other errors and network failures to 'failed' without throwing", async () => {

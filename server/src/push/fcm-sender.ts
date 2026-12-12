@@ -11,6 +11,42 @@ const ServiceAccountSchema = z.object({
 });
 export type ServiceAccount = z.infer<typeof ServiceAccountSchema>;
 
+// The parts of an FCM v1 error body that tell us whether the token itself is bad
+const FcmErrorSchema = z.object({
+  error: z.object({
+    details: z
+      .array(
+        z.object({
+          errorCode: z.string().optional(),
+          fieldViolations: z.array(z.object({ field: z.string().optional() })).optional()
+        })
+      )
+      .default([])
+  })
+});
+
+/**
+ * True only if FCM says this device token is dead: UNREGISTERED, or
+ * INVALID_ARGUMENT that names the token field. A bare 404 isn't enough (a wrong
+ * project id also gives 404), and neither is INVALID_ARGUMENT on its own (our
+ * payload could be wrong).
+ */
+function isDeadToken(body: string): boolean {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(body);
+  } catch {
+    return false;
+  }
+  const parsed = FcmErrorSchema.safeParse(raw);
+  if (!parsed.success) return false;
+
+  const { details } = parsed.data.error;
+  const hasCode = (code: string) => details.some((d) => d.errorCode === code);
+  const namesToken = details.some((d) => d.fieldViolations?.some((v) => v.field === "message.token"));
+  return hasCode("UNREGISTERED") || (hasCode("INVALID_ARGUMENT") && namesToken);
+}
+
 const TOKEN_URL = "https://oauth2.googleapis.com/token";
 const FCM_SCOPE = "https://www.googleapis.com/auth/firebase.messaging";
 
@@ -28,10 +64,11 @@ export class FcmPushSender implements PushSender {
   constructor(
     private account: ServiceAccount,
     private ringTtlSeconds: number,
-    private fetchFn: typeof fetch = fetch
+    private fetchFn: typeof fetch = fetch,
+    private requestTimeoutMs = 10_000
   ) {}
 
-  static fromFile(path: string, ringTtlSeconds: number): FcmPushSender {
+  static fromFile(path: string, ringTtlSeconds: number, requestTimeoutMs?: number): FcmPushSender {
     let raw: unknown;
     try {
       raw = JSON.parse(fs.readFileSync(path, "utf8"));
@@ -42,7 +79,7 @@ export class FcmPushSender implements PushSender {
     if (!parsed.success) {
       throw new Error("FCM_SERVICE_ACCOUNT_PATH: file is not a Firebase service-account JSON");
     }
-    return new FcmPushSender(parsed.data, ringTtlSeconds);
+    return new FcmPushSender(parsed.data, ringTtlSeconds, fetch, requestTimeoutMs);
   }
 
   private async getAccessToken(): Promise<string> {
@@ -60,6 +97,8 @@ export class FcmPushSender implements PushSender {
 
     const res = await this.fetchFn(TOKEN_URL, {
       method: "POST",
+      // A hung request to Google must not hold the call until the ring timeout
+      signal: AbortSignal.timeout(this.requestTimeoutMs),
       headers: { "content-type": "application/x-www-form-urlencoded" },
       body: new URLSearchParams({
         grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
@@ -84,6 +123,7 @@ export class FcmPushSender implements PushSender {
         `https://fcm.googleapis.com/v1/projects/${this.account.project_id}/messages:send`,
         {
           method: "POST",
+          signal: AbortSignal.timeout(this.requestTimeoutMs),
           headers: {
             authorization: `Bearer ${accessToken}`,
             "content-type": "application/json"
@@ -102,9 +142,7 @@ export class FcmPushSender implements PushSender {
 
       if (res.ok) return "sent";
 
-      // FCM returns 404 / UNREGISTERED when the app was uninstalled or the token rotated
-      const text = await res.text();
-      if (res.status === 404 || text.includes("UNREGISTERED")) return "unregistered";
+      if (isDeadToken(await res.text())) return "unregistered";
 
       console.error(`[Push] FCM send failed with status ${res.status}`);
       return "failed";

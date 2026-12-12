@@ -4,16 +4,26 @@ For WebRTC peer connections between devices on the same local network or behind 
 
 ## Running Locally
 
-### Via Docker (Recommended on Windows / macOS / Linux)
+Run these from the repository root. Don't combine `--net=host` with `-p`: Docker ignores the published ports in host mode.
+
+### Via Docker on Linux (host networking)
 
 ```bash
 docker run -d \
   --name coturn-local \
   --net=host \
-  -p 3478:3478 \
-  -p 3478:3478/udp \
-  -v $(pwd)/infra/turnserver.conf:/etc/coturn/turnserver.conf \
-  coturn/coturn:latest
+  -v "$(pwd)/infra/turnserver.conf:/etc/coturn/turnserver.conf:ro" \
+  coturn/coturn:latest -c /etc/coturn/turnserver.conf
+```
+
+### Via Docker Desktop on Windows / macOS (published ports)
+
+> **Not tested on Windows yet.** If it doesn't work, use the native WSL setup below and please report what happened.
+
+Host networking isn't available by default here, so publish the ports, including a small UDP range for relayed audio. Replace `<LAN-IP>` with your laptop's LAN IP (`127.0.0.1` if everything runs on one machine); coturn must advertise it because it can't see it from inside the container. PowerShell:
+
+```powershell
+docker run -d --name coturn-local -p 3478:3478 -p 3478:3478/udp -p 49160-49200:49160-49200/udp -v "${PWD}/infra/turnserver.conf:/etc/coturn/turnserver.conf:ro" coturn/coturn:latest -c /etc/coturn/turnserver.conf --external-ip=<LAN-IP> --min-port=49160 --max-port=49200
 ```
 
 ### Native (Linux / WSL)
@@ -23,7 +33,7 @@ sudo apt-get install coturn
 turnserver -c infra/turnserver.conf
 ```
 
-Credentials in `infra/turnserver.conf`:
+Credentials in `infra/turnserver.conf` (**dev only**: they are committed to git, so treat them as public and never use them on a coturn reachable from outside your own network). `.env.example` uses the same values, so a copied `.env` works as is. If you change them, change both files:
 - **Username:** `securecall_user`
 - **Password:** `securecall_local_secret`
 - **Realm:** `localhost`

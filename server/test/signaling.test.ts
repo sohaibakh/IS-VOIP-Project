@@ -6,7 +6,8 @@ import jwt from "jsonwebtoken";
 import crypto from "node:crypto";
 import { buildApp } from "../src/app.js";
 import { loadConfig } from "../src/config.js";
-import { createDatabase } from "../src/db/index.js";
+import { createDatabase, Repository } from "../src/db/index.js";
+import { FakePushSender } from "./fake-push-sender.js";
 
 class TestWsClient {
   public ws: WebSocket;
@@ -124,10 +125,23 @@ describe("WebSocket Signaling Server", () => {
   const tokenBob = jwt.sign(userBob, JWT_SECRET, { expiresIn: "1h" });
   const tokenCharlie = jwt.sign(userCharlie, JWT_SECRET, { expiresIn: "1h" });
 
-  beforeEach(async () => {
+  /** The server only accepts tokens of users that exist, so store all three. */
+  function createTestDatabase() {
     const db = createDatabase(":memory:");
+    const repo = new Repository(db);
+    for (const user of [userAlice, userBob, userCharlie]) {
+      const inviteCode = `INVITE_${user.username}`;
+      repo.createInviteCode(inviteCode);
+      repo.registerUserWithInvite({ ...user, passwordHash: "unused", inviteCode });
+    }
+    return db;
+  }
+
+  beforeEach(async () => {
+    const db = createTestDatabase();
     app = await buildApp({
       config: testConfig,
+      pushSender: new FakePushSender(),
       db,
       signalingAuthTimeoutMs: 300 // fast timeout for timeout testing
     });
@@ -582,10 +596,44 @@ describe("WebSocket Signaling Server", () => {
     expect(closeInfo.code).toBe(4001);
   });
 
+  it("rejects a valid token whose user is not in the database", async () => {
+    const ghost = { userId: crypto.randomUUID(), username: "ghost" };
+    const client = new TestWsClient(wsUrl);
+    await client.waitForOpen();
+    const closed = client.waitForClose();
+
+    client.send({ type: "auth", id: "ghost_auth", payload: { token: jwt.sign(ghost, JWT_SECRET, { expiresIn: "1h" }) } });
+    const reply = await client.nextMessage();
+    expect(reply.type).toBe("auth-error");
+    expect(reply.id).toBe("ghost_auth");
+    expect(reply.payload.code).toBe("USER_NOT_FOUND");
+
+    expect((await closed).code).toBe(4003);
+    expect(app.signaling.state.getUser(ghost.userId)).toBeUndefined();
+  });
+
+  it("rejects a user deleted after their token was issued", async () => {
+    const db = createTestDatabase();
+    const deletedApp = await buildApp({ config: testConfig, db, pushSender: new FakePushSender() });
+    await deletedApp.listen({ port: 0, host: "127.0.0.1" });
+    const client = new TestWsClient(`ws://127.0.0.1:${(deletedApp.server.address() as AddressInfo).port}/ws`);
+    try {
+      await client.waitForOpen();
+      db.prepare("UPDATE invite_codes SET used_by = NULL WHERE used_by = ?").run(userBob.userId);
+      db.prepare("DELETE FROM users WHERE id = ?").run(userBob.userId);
+      client.send({ type: "auth", id: "b", payload: { token: tokenBob } });
+      expect((await client.nextMessage()).payload.code).toBe("USER_NOT_FOUND");
+    } finally {
+      client.ws.terminate();
+      await deletedApp.close();
+    }
+  });
+
   it("10. ring timeout clears call state, sends call-rejected to caller and hangup to callee", async () => {
     const ringApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      pushSender: new FakePushSender(),
+      db: createTestDatabase(),
       signalingRingTimeoutMs: 150
     });
     await ringApp.listen({ port: 0, host: "127.0.0.1" });
@@ -646,10 +694,11 @@ describe("WebSocket Signaling Server", () => {
     }
   });
 
-  it("11. ping/pong terminates socket missing two pongs and executes disconnect cleanup", async () => {
+  it("11. ping/pong terminates a socket that missed a pong and executes disconnect cleanup", async () => {
     const pingApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      pushSender: new FakePushSender(),
+      db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });
     await pingApp.listen({ port: 0, host: "127.0.0.1" });
@@ -680,7 +729,7 @@ describe("WebSocket Signaling Server", () => {
       // Prevent Bob from replying to pings (simulate unresponsive socket)
       bob.ws.pong = () => {};
 
-      // Bob should be terminated after missing 2 pongs (~150ms)
+      // Bob should be terminated once a ping goes unanswered (~100ms)
       const closeInfo = await bob.waitForClose(3000);
       expect(closeInfo).toBeDefined();
 
@@ -700,10 +749,124 @@ describe("WebSocket Signaling Server", () => {
     }
   });
 
+  describe("13. reconnecting replaces the old socket", () => {
+    const clients: TestWsClient[] = [];
+
+    afterEach(() => {
+      for (const client of clients.splice(0)) client.ws.terminate();
+    });
+
+    async function connect(token: string): Promise<TestWsClient> {
+      const client = new TestWsClient(wsUrl);
+      clients.push(client);
+      await client.waitForOpen();
+      client.send({ type: "auth", id: "auth", payload: { token } });
+      expect((await client.nextMessage()).type).toBe("auth-ok");
+      return client;
+    }
+
+    /** Alice calls Bob; resolves once Bob has the incoming-call. */
+    async function ring(alice: TestWsClient, bob: TestWsClient): Promise<string> {
+      const callId = crypto.randomUUID();
+      alice.send({ type: "call-request", id: "req", payload: { callId, calleeId: userBob.userId } });
+      expect((await bob.nextMessage()).type).toBe("incoming-call");
+      return callId;
+    }
+
+    async function expectSilence(client: TestWsClient, ms = 150): Promise<void> {
+      await expect(client.nextMessage(ms)).rejects.toThrow(/Timed out/);
+    }
+
+    it("callee reconnecting while ringing keeps the call and gets incoming-call again", async () => {
+      const alice = await connect(tokenAlice);
+      const bobOld = await connect(tokenBob);
+      const callId = await ring(alice, bobOld);
+
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      expect((await closed).code).toBe(4000);
+
+      const incoming = await bobNew.nextMessage();
+      expect(incoming.type).toBe("incoming-call");
+      expect(incoming.payload.callId).toBe(callId);
+      await expectSilence(alice); // no hangup from the old socket closing
+
+      bobNew.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await alice.nextMessage()).type).toBe("call-accepted");
+      alice.send({ type: "offer", id: "off", payload: { callId, sdp: "v=0" } });
+      expect((await bobNew.nextMessage()).type).toBe("offer");
+    });
+
+    it("caller reconnecting while ringing keeps the call and gets call-accepted", async () => {
+      const aliceOld = await connect(tokenAlice);
+      const bob = await connect(tokenBob);
+      const callId = await ring(aliceOld, bob);
+
+      const closed = aliceOld.waitForClose();
+      const aliceNew = await connect(tokenAlice);
+      await closed;
+      await expectSilence(bob);
+
+      bob.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await aliceNew.nextMessage()).type).toBe("call-accepted");
+    });
+
+    it("reconnecting during an active call keeps the state and sends no hangup", async () => {
+      const alice = await connect(tokenAlice);
+      const bobOld = await connect(tokenBob);
+      const callId = await ring(alice, bobOld);
+      bobOld.send({ type: "call-accept", id: "acc", payload: { callId } });
+      expect((await alice.nextMessage()).type).toBe("call-accepted");
+
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      await closed;
+
+      await expectSilence(alice);
+      expect(app.signaling.state.getUser(userBob.userId)).toBeDefined();
+      expect(app.signaling.state.getUserState(userBob.userId)).toBe("in-call");
+      expect(app.signaling.state.getCall(callId)?.state).toBe("in-call");
+
+      // Bob is still busy for others, and the new socket still ends the call when it drops
+      const charlie = await connect(tokenCharlie);
+      charlie.send({ type: "call-request", id: "c_req", payload: { callId: crypto.randomUUID(), calleeId: userBob.userId } });
+      expect((await charlie.nextMessage()).payload.reason).toBe("busy");
+
+      bobNew.close();
+      const hangup = await alice.nextMessage();
+      expect(hangup.type).toBe("hangup");
+      expect(hangup.payload).toEqual({ callId, reason: "peer-disconnected" });
+    });
+
+    it("an idle user who reconnected is still reachable", async () => {
+      const bobOld = await connect(tokenBob);
+      const closed = bobOld.waitForClose();
+      const bobNew = await connect(tokenBob);
+      await closed;
+
+      const alice = await connect(tokenAlice);
+      await ring(alice, bobNew);
+    });
+
+    it("a normal single-socket disconnect still removes the user and ends the call", async () => {
+      const alice = await connect(tokenAlice);
+      const bob = await connect(tokenBob);
+      const callId = await ring(alice, bob);
+
+      bob.close();
+      const hangup = await alice.nextMessage();
+      expect(hangup.payload).toEqual({ callId, reason: "peer-disconnected" });
+      expect(app.signaling.state.getUser(userBob.userId)).toBeUndefined();
+      expect(app.signaling.state.getCall(callId)).toBeUndefined();
+      expect(app.signaling.state.getUserState(userAlice.userId)).toBe("idle");
+    });
+  });
+
   it("12. ping/pong keeps responsive sockets alive", async () => {
     const pingApp = await buildApp({
       config: testConfig,
-      db: createDatabase(":memory:"),
+      pushSender: new FakePushSender(),
+      db: createTestDatabase(),
       signalingPingIntervalMs: 50
     });
     await pingApp.listen({ port: 0, host: "127.0.0.1" });
@@ -727,5 +890,24 @@ describe("WebSocket Signaling Server", () => {
     } finally {
       await pingApp.close();
     }
+  });
+
+  it("app.close() closes connected WebSockets instead of waiting for them", async () => {
+    const closeApp = await buildApp({ config: testConfig, pushSender: new FakePushSender(), db: createTestDatabase() });
+    await closeApp.listen({ port: 0, host: "127.0.0.1" });
+    const port = (closeApp.server.address() as AddressInfo).port;
+
+    const alice = new TestWsClient(`ws://127.0.0.1:${port}/ws`);
+    await alice.waitForOpen();
+    alice.send({ type: "auth", id: "a_auth", payload: { token: tokenAlice } });
+    await alice.nextMessage();
+
+    // Before the fix this hung until the client disconnected by itself
+    const closed = await Promise.race([
+      closeApp.close().then(() => "closed"),
+      new Promise((r) => setTimeout(() => r("timed out"), 3000))
+    ]);
+    expect(closed).toBe("closed");
+    await alice.waitForClose(1000);
   });
 });

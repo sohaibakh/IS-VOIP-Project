@@ -13,7 +13,7 @@ export interface IncomingCallPush {
 
 /**
  * - "sent": FCM accepted the message
- * - "unregistered": the token is dead (app uninstalled / token rotated); delete it
+ * - "unregistered": the FCM said this token is dead (app uninstalled, rotated, malformed); delete it
  * - "failed": anything else (network error, FCM down, push not configured)
  */
 export type PushResult = "sent" | "unregistered" | "failed";
