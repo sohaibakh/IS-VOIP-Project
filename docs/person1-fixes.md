@@ -26,7 +26,7 @@ Not everything here is new: items marked *(older)* were already on `main` before
 | 9 | Low | `infra/README.md` combines `--net=host` with `-p`, so the port mappings are ignored | Separate commands for Linux and Windows | `acc51e8` (untested on Windows) |
 | 10 | Low | README links used `file:///`, the build step was missing, optional env vars were undocumented | Docs only | `fb1a31a` |
 
-## Not fixed anywhere yet
+## Fixed later in `fix/server-open-items` (PR #7)
 
 | # | Problem | Why it matters |
 |---|---|---|
@@ -34,6 +34,8 @@ Not everything here is new: items marked *(older)* were already on `main` before
 | 12 | `app.close()` waits for open WebSockets | Stopping the server can hang while clients are connected |
 | 13 | Requests to Firebase have no timeout | A hung request rings until the ring timeout |
 | 14 | `.env.example` lists `VITE_API_URL` and `VITE_WS_URL`, which no code reads | Misleading: the web client uses `VITE_SERVER_URL` and `VITE_ICE_SERVERS`, and Vite reads them from `web/`, not the root `.env` |
+
+Items 11-14 were all fixed there (15 s heartbeat with one missed ping, WebSockets closed before the HTTP server, OAuth/FCM timeouts, VITE_* removed), with tests.
 
 ## Docs that don't match the code
 
@@ -43,13 +45,13 @@ Not everything here is new: items marked *(older)* were already on `main` before
 | `protocol.md` §3.10 doesn't mention the push exception | `34dc6d5`, **needs all four** |
 | `protocol.md` lists `EXPIRED_TOKEN` (never sent) and not `AUTH_TIMEOUT` (sent) | `0844f96`, **needs all four** |
 | `threat-model.md` says unknown fields are rejected; they are stripped | `7fd2f68` |
-| `CLAUDE.md` lists push as "do NOT build" | `a9abc0b`, `fb23e2c` |
+| `CLAUDE.md` lists push as "do NOT build" | `a9abc0b`, `fb23e2c`; the duplicated Phase 1/Phase 2 copy was merged in `fix/phase2-finish` |
 
 ## Repository settings
 
-- `CODEOWNERS`: Person 2 is **@sohaibakh**. Uncomment `/web/` and `/packages/client-core/` with that handle, fill in Persons 3 and 4, and add them to `/packages/shared/` and `/docs/protocol.md`.
+- `CODEOWNERS`: done in `fix/phase2-finish` (@sohaibakh for web and client-core, @MuhammadSadiq2004 for mobile). Person 4 still has to be added once they are a collaborator.
 - `ci.yml`: the check appears as `typecheck-and-test` (the job id is `test`), it uses Node 22 while the plan says Node 20, and it only runs for pull requests into `main`. Choose which is right before making it a required check.
 
 ## Not tested by anyone yet
 
-coturn, real Firebase delivery and its exact error format, a real phone, CI on GitHub, and Node 20.
+coturn, real Firebase delivery and its exact error format, a real phone (calls, background service), and Node 20.

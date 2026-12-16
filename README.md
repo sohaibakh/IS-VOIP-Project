@@ -192,6 +192,27 @@ With `HOST=0.0.0.0`, REST and signaling run over plain `http://` and `ws://`, so
 
 ---
 
+## Running the Android App (Phase 2)
+
+The app in `mobile/` is an Expo **development build** (not Expo Go: WebRTC needs native code). You need Android Studio's SDK and a phone with USB debugging on, on the same network as your laptop (see "Testing on a LAN" above; the server needs `HOST=0.0.0.0`).
+
+1. Build the shared packages (Metro loads their `dist/`):
+   ```bash
+   pnpm --filter @securecall/shared build
+   pnpm --filter @securecall/client-core build
+   ```
+2. Optional: copy `mobile/.env.example` to `mobile/.env.local` and set `EXPO_PUBLIC_SERVER_URL=http://<lan-ip>:3000`. You can also type the address on the sign-in screen.
+3. In the server's `.env`, set `STUN_URLS` / `TURN_URLS` to `<lan-ip>` instead of `localhost`; the app gets them from `/api/ice-config`.
+4. First run, or after native changes (installs the app on the phone):
+   ```bash
+   cd mobile && npx expo run:android
+   ```
+   Later, for JavaScript-only changes: `pnpm --filter mobile start`.
+
+Monorepo and Metro notes are in [`CLAUDE.md`](CLAUDE.md#mobile--pnpm-monorepo-notes-read-before-debugging-metro).
+
+---
+
 ## Optional Features: COTURN STUN/TURN & FCM Push
 
 ### 1. COTURN NAT Traversal (`/api/ice-config`)
