@@ -29,6 +29,15 @@ const callManager = createCallManager({
   remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
 });
 
+/** Connect signaling and use the server's STUN/TURN list; keep the local defaults if it can't be fetched. */
+function connectSession(): void {
+  signaling.connect();
+  api.getIceConfig().then(
+    (servers) => callManager.setIceServers(servers),
+    () => console.warn("Could not load /api/ice-config, using the default ICE servers")
+  );
+}
+
 let currentCleanups: (() => void)[] = [];
 let incomingOverlayCleanup: (() => void) | null = null;
 let currentStatusText = "";
@@ -55,7 +64,7 @@ function updateAppView() {
     clearCurrentView();
     renderAuthView(appContainer, {
       onSuccess: () => {
-        signaling.connect();
+        connectSession();
         updateAppView();
       }
     });
@@ -122,7 +131,7 @@ callManager.onStatusMessage((text, isError) => {
 
 // If session exists from previous visit, connect signaling
 if (api.isAuthenticated()) {
-  signaling.connect();
+  connectSession();
 }
 
 // Initial render

@@ -160,6 +160,15 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
     expect(callManager.getContext()).toBeNull();
   });
 
+  it("setIceServers changes the servers used by the next call", async () => {
+    const servers = [{ urls: "turn:192.168.1.20:3478", username: "u", credential: "c" }];
+    callManager.setIceServers(servers);
+    await callManager.startCall("22222222-2222-4222-8222-222222222222", "bob");
+    signaling.emit("call-accepted", { callId: callManager.getContext()!.callId, calleeId: "22222222-2222-4222-8222-222222222222" });
+    await flushPromises();
+    expect(MockRTCPeerConnection.instances.at(-1)!.config.iceServers).toEqual(servers);
+  });
+
   it("2. caller full flow (startCall -> calling -> call-accepted -> connecting -> in-call -> hangup)", async () => {
     const calleeId = "22222222-2222-4222-8222-222222222222";
     await callManager.startCall(calleeId, "bob");

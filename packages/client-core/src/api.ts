@@ -113,8 +113,9 @@ export class ApiClient {
     options: FetchInit = {},
     requiresAuth = false
   ): Promise<T> {
+    // Only claim a JSON body when there is one: Fastify rejects an empty JSON body with 400
     const headers: Record<string, string> = {
-      "Content-Type": "application/json",
+      ...(options.body !== undefined ? { "Content-Type": "application/json" } : {}),
       ...(options.headers || {})
     };
 

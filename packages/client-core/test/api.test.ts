@@ -135,6 +135,25 @@ describe("ApiClient", () => {
     );
   });
 
+  it("sends no JSON Content-Type on a request without a body (createInvite)", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ code: "inv_abc", expiresAt: null }) });
+    client.setSession({
+      token: "token-abc-123",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+
+    await client.createInvite().catch(() => undefined);
+    const init = fetchMock.mock.calls[0][1];
+    expect(init.body).toBeUndefined();
+    expect(init.headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("sends a JSON Content-Type when there is a body", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "" });
+    await client.login({ username: "alice", password: "password123" }).catch(() => undefined);
+    expect(fetchMock.mock.calls[0][1].headers["Content-Type"]).toBe("application/json");
+  });
+
   it("clearSession removes in-memory and stored token", () => {
     client.setSession({
       token: "token-to-delete",

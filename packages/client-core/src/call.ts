@@ -79,6 +79,11 @@ export class CallManager {
     this.setupSignalingListeners();
   }
 
+  /** Replace the STUN/TURN list, e.g. with the one from /api/ice-config. Used by the next call. */
+  public setIceServers(iceServers: IceServerConfig[]): void {
+    this.iceServers = iceServers;
+  }
+
   public getState(): CallState {
     return this.state;
   }

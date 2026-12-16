@@ -32,7 +32,7 @@ export function signalingUrl(): string {
   return `${protocol}//${window.location.host}/ws`;
 }
 
-/** VITE_ICE_SERVERS if set, otherwise the local coturn. */
+/** Used until /api/ice-config answers, or if it fails: VITE_ICE_SERVERS if set, otherwise the local coturn. */
 export function resolveIceServers(envServers: string | undefined = (import.meta as any).env?.VITE_ICE_SERVERS): IceServerConfig[] {
   const defaultServers: IceServerConfig[] = [
     { urls: "stun:localhost:3478" },
