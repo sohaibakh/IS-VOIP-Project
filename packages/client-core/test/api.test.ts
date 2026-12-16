@@ -1,8 +1,9 @@
 import { describe, it, expect, beforeEach, vi } from "vitest";
-import { ApiClient, ApiError } from "../src/api.js";
+import { createApiClient, ApiError, type ApiClient } from "../src/index.js";
 
 describe("ApiClient", () => {
   let client: ApiClient;
+  const fetchMock = vi.fn();
   const mockStorage: Record<string, string> = {};
 
   beforeEach(() => {
@@ -10,17 +11,20 @@ describe("ApiClient", () => {
       delete mockStorage[key];
     }
 
-    vi.stubGlobal("sessionStorage", {
-      getItem: (k: string) => mockStorage[k] || null,
-      setItem: (k: string, v: string) => {
-        mockStorage[k] = v;
-      },
-      removeItem: (k: string) => {
-        delete mockStorage[k];
+    fetchMock.mockReset();
+    client = createApiClient({
+      baseUrl: "http://127.0.0.1:3000",
+      fetch: fetchMock,
+      storage: {
+        getItem: (k: string) => mockStorage[k] || null,
+        setItem: (k: string, v: string) => {
+          mockStorage[k] = v;
+        },
+        removeItem: (k: string) => {
+          delete mockStorage[k];
+        }
       }
     });
-
-    client = new ApiClient("http://127.0.0.1:3000");
   });
 
   it("handles register with successful zod validation", async () => {
@@ -32,10 +36,10 @@ describe("ApiClient", () => {
       }
     };
 
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       text: async () => JSON.stringify(mockAuthResponse)
-    }));
+    });
 
     const result = await client.register({
       username: "alice",
@@ -51,10 +55,10 @@ describe("ApiClient", () => {
   });
 
   it("rejects invalid response schema with schema validation error", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       text: async () => JSON.stringify({ invalid: true })
-    }));
+    });
 
     await expect(client.login({ username: "alice", password: "pwd" })).rejects.toThrow(
       "Invalid response structure from login endpoint"
@@ -62,7 +66,7 @@ describe("ApiClient", () => {
   });
 
   it("parses structured API errors from server", async () => {
-    vi.stubGlobal("fetch", vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: false,
       status: 400,
       statusText: "Bad Request",
@@ -72,7 +76,7 @@ describe("ApiClient", () => {
           message: "Incorrect username or password",
           statusCode: 400
         })
-    }));
+    });
 
     try {
       await client.login({ username: "alice", password: "bad" });
@@ -87,7 +91,7 @@ describe("ApiClient", () => {
   });
 
   it("adds Authorization header for authenticated endpoints", async () => {
-    const fetchMock = vi.fn().mockResolvedValue({
+    fetchMock.mockResolvedValue({
       ok: true,
       text: async () =>
         JSON.stringify({
@@ -96,7 +100,6 @@ describe("ApiClient", () => {
           ]
         })
     });
-    vi.stubGlobal("fetch", fetchMock);
 
     client.setSession({
       token: "token-abc-123",
@@ -115,6 +118,40 @@ describe("ApiClient", () => {
         })
       })
     );
+  });
+
+  it("getIceConfig returns the validated server list with auth", async () => {
+    const iceServers = [{ urls: ["turn:192.168.1.20:3478"], username: "u", credential: "c" }];
+    fetchMock.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ iceServers }) });
+    client.setSession({
+      token: "token-abc-123",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+
+    await expect(client.getIceConfig()).resolves.toEqual(iceServers);
+    expect(fetchMock).toHaveBeenCalledWith(
+      "http://127.0.0.1:3000/api/ice-config",
+      expect.objectContaining({ headers: expect.objectContaining({ Authorization: "Bearer token-abc-123" }) })
+    );
+  });
+
+  it("sends no JSON Content-Type on a request without a body (createInvite)", async () => {
+    fetchMock.mockResolvedValue({ ok: true, text: async () => JSON.stringify({ code: "inv_abc", expiresAt: null }) });
+    client.setSession({
+      token: "token-abc-123",
+      user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+    });
+
+    await client.createInvite().catch(() => undefined);
+    const init = fetchMock.mock.calls[0][1];
+    expect(init.body).toBeUndefined();
+    expect(init.headers["Content-Type"]).toBeUndefined();
+  });
+
+  it("sends a JSON Content-Type when there is a body", async () => {
+    fetchMock.mockResolvedValue({ ok: false, status: 401, text: async () => "" });
+    await client.login({ username: "alice", password: "password123" }).catch(() => undefined);
+    expect(fetchMock.mock.calls[0][1].headers["Content-Type"]).toBe("application/json");
   });
 
   it("clearSession removes in-memory and stored token", () => {

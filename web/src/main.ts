@@ -1,7 +1,7 @@
 import "./style.css";
+import { createCallManager, createSignalingClient } from "@securecall/client-core";
 import { api } from "./api.js";
-import { SignalingClient } from "./signaling.js";
-import { CallManager } from "./call.js";
+import * as platform from "./platform.js";
 import { renderAuthView } from "./ui/auth.js";
 import { renderContactsView } from "./ui/contacts.js";
 import { renderCallView } from "./ui/call-view.js";
@@ -11,15 +11,32 @@ const appContainer = document.getElementById("app") as HTMLElement;
 const remoteAudio = document.getElementById("remote-audio") as HTMLAudioElement | null;
 
 // Initialize Signaling Client
-const signaling = new SignalingClient({
+const signaling = createSignalingClient({
+  url: platform.signalingUrl(),
+  WebSocket,
+  generateId: platform.generateId,
+  decodeText: platform.decodeText,
   getToken: () => api.getToken()
 });
 
 // Initialize WebRTC Call Manager
-const callManager = new CallManager({
+const callManager = createCallManager({
   signaling,
-  audioElement: remoteAudio
+  iceServers: platform.resolveIceServers(),
+  getUserMedia: platform.createGetUserMedia(),
+  createPeerConnection: platform.createPeerConnection,
+  generateId: platform.generateId,
+  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
 });
+
+/** Connect signaling and use the server's STUN/TURN list; keep the local defaults if it can't be fetched. */
+function connectSession(): void {
+  signaling.connect();
+  api.getIceConfig().then(
+    (servers) => callManager.setIceServers(servers),
+    () => console.warn("Could not load /api/ice-config, using the default ICE servers")
+  );
+}
 
 let currentCleanups: (() => void)[] = [];
 let incomingOverlayCleanup: (() => void) | null = null;
@@ -47,7 +64,7 @@ function updateAppView() {
     clearCurrentView();
     renderAuthView(appContainer, {
       onSuccess: () => {
-        signaling.connect();
+        connectSession();
         updateAppView();
       }
     });
@@ -114,7 +131,7 @@ callManager.onStatusMessage((text, isError) => {
 
 // If session exists from previous visit, connect signaling
 if (api.isAuthenticated()) {
-  signaling.connect();
+  connectSession();
 }
 
 // Initial render

@@ -8,7 +8,10 @@ import { registerRateLimit } from "./plugins/rate-limit.js";
 import { authRoutes } from "./routes/auth.js";
 import { contactsRoutes } from "./routes/contacts.js";
 import { invitesRoutes } from "./routes/invites.js";
+import { iceConfigRoutes } from "./routes/ice-config.js";
+import { devicesRoutes } from "./routes/devices.js";
 import { SignalingServer } from "./signaling/index.js";
+import { createPushSender, PushNotifier, type PushSender } from "./push/index.js";
 
 declare module "fastify" {
   interface FastifyInstance {
@@ -22,6 +25,8 @@ export interface AppOptions {
   signalingAuthTimeoutMs?: number;
   signalingRingTimeoutMs?: number;
   signalingPingIntervalMs?: number;
+  /** Override how pushes are sent (tests pass a fake). */
+  pushSender?: PushSender;
 }
 
 export async function buildApp(options: AppOptions = {}): Promise<FastifyInstance> {
@@ -47,6 +52,8 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
       await apiScope.register(authRoutes(repo, config), { prefix: "/auth" });
       await apiScope.register(contactsRoutes(repo), { prefix: "/contacts" });
       await apiScope.register(invitesRoutes(repo), { prefix: "/invites" });
+      await apiScope.register(iceConfigRoutes(config), { prefix: "/ice-config" });
+      await apiScope.register(devicesRoutes(repo, config), { prefix: "/devices" });
     },
     { prefix: "/api" }
   );
@@ -56,14 +63,19 @@ export async function buildApp(options: AppOptions = {}): Promise<FastifyInstanc
     server: app.server,
     path: "/ws",
     config,
+    userExists: (userId) => repo.findUserById(userId) !== undefined,
     authTimeoutMs: options.signalingAuthTimeoutMs,
     ringTimeoutMs: options.signalingRingTimeoutMs,
-    pingIntervalMs: options.signalingPingIntervalMs
+    pingIntervalMs: options.signalingPingIntervalMs,
+    pushNotifier: new PushNotifier(repo, options.pushSender ?? createPushSender(config))
   });
 
   app.decorate("signaling", signaling);
 
-  app.addHook("onClose", async () => {
+  // preClose runs before Fastify closes the HTTP server. The HTTP server waits for
+  // every open connection, including upgraded WebSockets, so close those first or
+  // app.close() hangs while any client is connected.
+  app.addHook("preClose", async () => {
     await signaling.close();
   });
 

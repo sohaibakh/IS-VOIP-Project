@@ -40,7 +40,7 @@ We consider adversaries with the following capabilities:
 
 ### 2.4 Strict Boundary Validation
 - All messages crossing network boundaries (WebSocket JSON frames and HTTP requests) are validated against strict Zod schemas defined in `@securecall/shared`.
-- Malformed inputs, unexpected fields, or schema mismatches are immediately rejected.
+- Malformed inputs and schema mismatches are rejected. Unknown extra fields are not rejected: they are silently stripped before the message is used, so they never reach application logic.
 
 ---
 
@@ -56,6 +56,8 @@ Honesty in security design requires clear identification of non-goals and struct
   - Account identities (User ID UUID, username).
   - Client IP addresses and connection timestamps.
   - Call graph metadata: who initiated a call to whom, call start times, acceptance/rejection status, and call termination timestamps.
+  - Push notification device tokens (FCM registration tokens) and the platform of each registered device, linked to the user account (see `docs/push.md`).
+- **Google (Firebase Cloud Messaging) sees push metadata:** when a callee is offline, the incoming-call push travels through Google's servers. Google can see that a push was sent to that device, when, and its contents: the caller's username and user ID and the call ID. Push payloads are not end-to-end encrypted. Call audio never goes through FCM.
 - **Call Records:** While call audio is never recorded or accessible to the server, call metadata can be logged and audited by the server operator.
 
 ### 3.3 Signaling Server Compromise (Man-in-the-Middle)

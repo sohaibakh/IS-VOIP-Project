@@ -4,6 +4,11 @@ import {
   type ServerMessage,
   type IceCandidateInit
 } from "@securecall/shared";
+import type { GenerateId, WebSocketConstructor, WebSocketLike } from "./platform.js";
+
+// WebSocket.readyState values (same on every platform)
+const WS_CONNECTING = 0;
+const WS_OPEN = 1;
 
 export type ConnectionState = "disconnected" | "connecting" | "connected" | "authenticating" | "authenticated";
 
@@ -22,14 +27,19 @@ export type ServerMessageMap = {
   "*": ServerMessage;
 };
 
-export interface SignalingClientOptions {
-  url?: string;
+export interface SignalingClientDeps {
+  /** Full WebSocket address, e.g. "ws://192.168.1.20:3000/ws". */
+  url: string;
+  WebSocket: WebSocketConstructor;
+  generateId: GenerateId;
+  /** Decodes binary frames. Without it they are ignored (the server only sends text). */
+  decodeText?: (data: ArrayBuffer) => string;
+  /** Called on every (re)connect. Return null when logged out. */
   getToken?: () => string | null;
   autoReconnect?: boolean;
   initialDelayMs?: number;
   maxDelayMs?: number;
   backoffFactor?: number;
-  WebSocketClass?: typeof WebSocket;
 }
 
 type ConnectionStateListener = (state: ConnectionState) => void;
@@ -47,9 +57,11 @@ export class SignalingClient {
   private initialDelayMs: number;
   private maxDelayMs: number;
   private backoffFactor: number;
-  private WebSocketClass: typeof WebSocket;
+  private WebSocketClass: WebSocketConstructor;
+  private generateId: GenerateId;
+  private decodeText?: (data: ArrayBuffer) => string;
 
-  private ws: WebSocket | null = null;
+  private ws: WebSocketLike | null = null;
   private state: ConnectionState = "disconnected";
   private reconnectAttempts = 0;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -59,22 +71,16 @@ export class SignalingClient {
   private stateListeners = new Set<ConnectionStateListener>();
   private pendingRequests = new Map<string, PendingRequest>();
 
-  constructor(options: SignalingClientOptions = {}) {
+  constructor(options: SignalingClientDeps) {
+    this.url = options.url;
+    this.WebSocketClass = options.WebSocket;
+    this.generateId = options.generateId;
+    this.decodeText = options.decodeText;
     this.getToken = options.getToken ?? (() => null);
     this.autoReconnect = options.autoReconnect ?? true;
     this.initialDelayMs = options.initialDelayMs ?? 1000;
     this.maxDelayMs = options.maxDelayMs ?? 16000;
     this.backoffFactor = options.backoffFactor ?? 1.5;
-    this.WebSocketClass = options.WebSocketClass ?? (typeof WebSocket !== "undefined" ? WebSocket : (null as any));
-
-    if (options.url) {
-      this.url = options.url;
-    } else if (typeof window !== "undefined") {
-      const protocol = window.location.protocol === "https:" ? "wss:" : "ws:";
-      this.url = `${protocol}//${window.location.host}/ws`;
-    } else {
-      this.url = "ws://127.0.0.1:3000/ws";
-    }
   }
 
   public getState(): ConnectionState {
@@ -112,7 +118,7 @@ export class SignalingClient {
   }
 
   public connect(): void {
-    if (this.ws && (this.ws.readyState === WebSocket.OPEN || this.ws.readyState === WebSocket.CONNECTING)) {
+    if (this.ws && (this.ws.readyState === WS_OPEN || this.ws.readyState === WS_CONNECTING)) {
       return;
     }
 
@@ -137,7 +143,7 @@ export class SignalingClient {
       this.authenticateWithToken();
     };
 
-    this.ws.onmessage = (event: MessageEvent) => {
+    this.ws.onmessage = (event: { data: unknown }) => {
       this.handleMessage(event.data);
     };
 
@@ -162,7 +168,7 @@ export class SignalingClient {
     }
 
     this.setState("authenticating");
-    const authId = crypto.randomUUID();
+    const authId = this.generateId();
 
     this.request({
       type: "auth",
@@ -190,9 +196,8 @@ export class SignalingClient {
     try {
       if (typeof data === "string") {
         rawJson = JSON.parse(data);
-      } else if (data instanceof ArrayBuffer) {
-        const text = new TextDecoder().decode(data);
-        rawJson = JSON.parse(text);
+      } else if (data instanceof ArrayBuffer && this.decodeText) {
+        rawJson = JSON.parse(this.decodeText(data));
       } else {
         return;
       }
@@ -273,7 +278,7 @@ export class SignalingClient {
   }
 
   public send(message: ClientMessage): void {
-    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) {
+    if (!this.ws || this.ws.readyState !== WS_OPEN) {
       throw new Error("Cannot send message: WebSocket is not connected");
     }
     this.ws.send(JSON.stringify(message));
@@ -319,7 +324,7 @@ export class SignalingClient {
   }
 
   // Protocol action helpers
-  public sendCallRequest(callId: string, calleeId: string, reqId = crypto.randomUUID()): string {
+  public sendCallRequest(callId: string, calleeId: string, reqId = this.generateId()): string {
     this.send({
       type: "call-request",
       id: reqId,
@@ -328,7 +333,7 @@ export class SignalingClient {
     return reqId;
   }
 
-  public sendCallAccept(callId: string, reqId = crypto.randomUUID()): void {
+  public sendCallAccept(callId: string, reqId = this.generateId()): void {
     this.send({
       type: "call-accept",
       id: reqId,
@@ -336,7 +341,7 @@ export class SignalingClient {
     });
   }
 
-  public sendCallReject(callId: string, reason = "declined", reqId = crypto.randomUUID()): void {
+  public sendCallReject(callId: string, reason = "declined", reqId = this.generateId()): void {
     this.send({
       type: "call-reject",
       id: reqId,
@@ -344,7 +349,7 @@ export class SignalingClient {
     });
   }
 
-  public sendOffer(callId: string, sdp: string, reqId = crypto.randomUUID()): void {
+  public sendOffer(callId: string, sdp: string, reqId = this.generateId()): void {
     this.send({
       type: "offer",
       id: reqId,
@@ -352,7 +357,7 @@ export class SignalingClient {
     });
   }
 
-  public sendAnswer(callId: string, sdp: string, reqId = crypto.randomUUID()): void {
+  public sendAnswer(callId: string, sdp: string, reqId = this.generateId()): void {
     this.send({
       type: "answer",
       id: reqId,
@@ -360,7 +365,7 @@ export class SignalingClient {
     });
   }
 
-  public sendIceCandidate(callId: string, candidate: IceCandidateInit, reqId = crypto.randomUUID()): void {
+  public sendIceCandidate(callId: string, candidate: IceCandidateInit, reqId = this.generateId()): void {
     this.send({
       type: "ice-candidate",
       id: reqId,
@@ -368,11 +373,16 @@ export class SignalingClient {
     });
   }
 
-  public sendHangup(callId: string, reason = "user-ended", reqId = crypto.randomUUID()): void {
+  public sendHangup(callId: string, reason = "user-ended", reqId = this.generateId()): void {
     this.send({
       type: "hangup",
       id: reqId,
       payload: { callId, reason }
     });
   }
+}
+
+/** WebSocket signaling client: authenticates, matches replies by id, reconnects with backoff. */
+export function createSignalingClient(deps: SignalingClientDeps): SignalingClient {
+  return new SignalingClient(deps);
 }

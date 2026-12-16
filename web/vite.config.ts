@@ -9,6 +9,7 @@ export default defineConfig(({ mode }) => {
   return {
     resolve: {
       alias: {
+        "@securecall/client-core": path.resolve(__dirname, "../packages/client-core/src/index.ts"),
         "@securecall/shared": path.resolve(__dirname, "../packages/shared/src/index.ts")
       }
     },

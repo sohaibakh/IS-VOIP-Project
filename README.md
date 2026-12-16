@@ -34,7 +34,8 @@ securecall/
 │   ├── protocol.md        # Signaling protocol specifications (source of truth)
 │   └── threat-model.md    # Security boundaries: what is and is not protected
 ├── packages/
-│   └── shared/            # Zod schemas, inferred types, protocol & REST validators
+│   ├── shared/            # Zod schemas, inferred types, protocol & REST validators
+│   └── client-core/       # Client logic shared by web and mobile (no UI, no browser APIs)
 ├── server/                # Fastify REST API, ws signaling server, SQLite DB
 ├── web/                   # Vite TypeScript client for 1-to-1 WebRTC calls
 └── infra/                 # Local coturn STUN/TURN configuration
@@ -55,13 +56,18 @@ securecall/
 ### 1. Install Dependencies
 ```bash
 pnpm install
+pnpm --filter @securecall/shared build   # needed before typecheck, tests or running the server
 ```
 
 ### 2. Configure Environment
 ```bash
 cp .env.example .env
 ```
-Ensure `JWT_SECRET` in `.env` is set to a secure string. The server will fail startup if `JWT_SECRET` is missing.
+Set `JWT_SECRET` in `.env` to your own random value:
+```bash
+node -e "console.log(require('crypto').randomBytes(32).toString('hex'))"
+```
+The server refuses to start if `JWT_SECRET` is missing, shorter than 32 characters, or still the placeholder from `.env.example`. It never reads `.env.example` itself.
 
 ### 3. Generate Initial System Invite Code (Seed Script)
 ```bash
@@ -147,9 +153,86 @@ Open two browser instances with independent cookie and session storage jars:
 
 ---
 
+## Testing on a LAN
+
+By default the server listens on `127.0.0.1`, so only your own machine can reach it. To test with a phone or a second laptop on the same Wi-Fi:
+
+### 1. Find your laptop's LAN IP
+
+| OS | Command | Look for |
+|---|---|---|
+| macOS | `ipconfig getifaddr en0` | e.g. `192.168.1.20` |
+| Linux | `ip -4 addr show` or `hostname -I` | the `192.168.x.x` / `10.x.x.x` address |
+| Windows | `ipconfig` | "IPv4 Address" under your Wi-Fi adapter |
+
+The server also prints its LAN addresses on startup when `HOST=0.0.0.0`.
+
+### 2. Make the server listen on all interfaces
+
+In `.env`:
+```bash
+HOST=0.0.0.0
+```
+Restart the server (`pnpm --filter server dev`). It now accepts connections from other devices at `http://<lan-ip>:3000` (REST) and `ws://<lan-ip>:3000/ws` (signaling). Your OS firewall may ask whether to allow incoming connections on port 3000: allow it on private networks only.
+
+### 3. Point the other device at your laptop
+
+- **Mobile app / other native clients:** use `http://<lan-ip>:3000` as the server URL.
+- **Web client on another device:** open `http://<lan-ip>:5173`. The Vite dev server already listens on all interfaces and proxies `/api` and `/ws` to the server on the same laptop, so CORS is not involved. (For the web client alone you don't even need `HOST=0.0.0.0`, because the proxy reaches the server through `127.0.0.1`.)
+  - **Microphone caveat:** browsers only allow microphone access on `https://` or `localhost`. On `http://<lan-ip>:5173` the call will fail to get the mic. For testing, in Chrome open `chrome://flags/#unsafely-treat-insecure-origin-as-secure`, add `http://<lan-ip>:5173`, and relaunch.
+- **CORS:** the server currently allows any origin (`origin: true`), which is fine for local testing. It must be restricted to known origins before any deployment.
+
+### 4. Campus Wi-Fi won't work, use a hotspot
+
+University and public Wi-Fi networks usually enable **client isolation**: devices on the same network can't talk to each other, so your phone never reaches your laptop even with the right IP. Use a **phone hotspot** (or a home router) instead: connect the laptop and the other device to the hotspot, then re-check the laptop's IP, because it changes per network.
+
+### Security note
+
+With `HOST=0.0.0.0`, REST and signaling run over plain `http://` and `ws://`, so anyone on the same network can read JWTs and signaling messages (see `docs/threat-model.md` §3.1). Audio stays encrypted with DTLS-SRTP. Only do this on networks you trust, and switch back to `127.0.0.1` afterwards.
+
+---
+
+## Running the Android App (Phase 2)
+
+The app in `mobile/` is an Expo **development build** (not Expo Go: WebRTC needs native code). You need Android Studio's SDK and a phone with USB debugging on, on the same network as your laptop (see "Testing on a LAN" above; the server needs `HOST=0.0.0.0`).
+
+1. Build the shared packages (Metro loads their `dist/`):
+   ```bash
+   pnpm --filter @securecall/shared build
+   pnpm --filter @securecall/client-core build
+   ```
+2. Optional: copy `mobile/.env.example` to `mobile/.env.local` and set `EXPO_PUBLIC_SERVER_URL=http://<lan-ip>:3000`. You can also type the address on the sign-in screen.
+3. In the server's `.env`, set `STUN_URLS` / `TURN_URLS` to `<lan-ip>` instead of `localhost`; the app gets them from `/api/ice-config`.
+4. First run, or after native changes (installs the app on the phone):
+   ```bash
+   cd mobile && npx expo run:android
+   ```
+   Later, for JavaScript-only changes: `pnpm --filter mobile start`.
+
+Monorepo and Metro notes are in [`CLAUDE.md`](CLAUDE.md#mobile--pnpm-monorepo-notes-read-before-debugging-metro).
+
+---
+
+## Optional Features: COTURN STUN/TURN & FCM Push
+
+### 1. COTURN NAT Traversal (`/api/ice-config`)
+Clients do not hardcode STUN or TURN credentials. Instead, authenticated clients query `GET /api/ice-config` to receive active ICE server configurations.
+- Configured via `STUN_URLS`, `TURN_URLS`, `TURN_USERNAME`, and `TURN_CREDENTIAL` in `.env`.
+- See [`infra/README.md`](infra/README.md) for running coturn in Docker and configuring static credentials.
+
+### 2. FCM Push Notifications (`/api/devices`)
+When calling a user who is currently disconnected from WebSocket signaling, the server can send a high-priority data push to wake their registered device:
+- Clients register tokens via `POST /api/devices` and unregister via `DELETE /api/devices/:id`.
+- Configured via `FCM_SERVICE_ACCOUNT_PATH` in `.env` pointing to a Google Firebase service account JSON. If left empty, push notifications are disabled (logged to console in development).
+- See [`docs/push.md`](docs/push.md) and [`docs/api.md`](docs/api.md) for full endpoint and payload specifications.
+
+---
+
 ## Documentation Links
 
-- [Signaling Protocol Specification](file:///docs/protocol.md)
-- [Threat Model & Security Guarantees](file:///docs/threat-model.md)
-- [Project Constitution & Rules](file:///CLAUDE.md)
-- [Local coturn STUN/TURN Setup](file:///infra/README.md)
+- [Signaling Protocol Specification](docs/protocol.md)
+- [REST API Additions](docs/api.md)
+- [Push Notifications & Devices](docs/push.md)
+- [Threat Model & Security Guarantees](docs/threat-model.md)
+- [Project Constitution & Rules](CLAUDE.md)
+- [Local coturn STUN/TURN Setup](infra/README.md)

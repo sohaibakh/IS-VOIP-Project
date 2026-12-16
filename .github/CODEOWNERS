@@ -1,0 +1,25 @@
+# Code owners: GitHub requests a review from these people automatically
+# when a PR touches their folder. Later lines override earlier ones.
+#
+# Team roles:
+#   Person 1 (backend + project lead): @nosherwan537
+#   Person 2 (web client, client-core): @sohaibakh
+#   Person 3 (mobile):                  @MuhammadSadiq2004
+#   Person 4 (mobile):                  TODO: add once they are a repo collaborator
+
+# Backend, infrastructure and docs: Person 1
+/server/                 @nosherwan537
+/infra/                  @nosherwan537
+/docs/                   @nosherwan537
+
+# Web client: Person 2
+/web/                    @sohaibakh
+/packages/client-core/   @sohaibakh
+
+# Mobile app: Persons 3 and 4
+/mobile/                 @MuhammadSadiq2004
+
+# Shared contract: every client depends on these, so all four members own them.
+# TODO: add Person 4 here as well.
+/packages/shared/        @nosherwan537 @sohaibakh @MuhammadSadiq2004
+/docs/protocol.md        @nosherwan537 @sohaibakh @MuhammadSadiq2004

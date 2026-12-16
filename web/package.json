@@ -11,6 +11,7 @@
     "test": "vitest run"
   },
   "dependencies": {
+    "@securecall/client-core": "workspace:*",
     "@securecall/shared": "workspace:*"
   },
   "devDependencies": {

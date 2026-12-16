@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { CallManager, type CallState } from "../src/call.js";
+import { createCallManager, type CallManager, type CallState } from "../src/index.js";
 
 // Mock Signaling Client
 class MockSignalingClient {
@@ -137,8 +137,10 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
     mockStream = new MockMediaStream();
     stateHistory = [];
 
-    callManager = new CallManager({
+    callManager = createCallManager({
       signaling: signaling as any,
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
       getUserMedia: vi.fn().mockResolvedValue(mockStream as any),
       createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
     });
@@ -156,6 +158,15 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
   it("1. initial state is idle", () => {
     expect(callManager.getState()).toBe("idle");
     expect(callManager.getContext()).toBeNull();
+  });
+
+  it("setIceServers changes the servers used by the next call", async () => {
+    const servers = [{ urls: "turn:192.168.1.20:3478", username: "u", credential: "c" }];
+    callManager.setIceServers(servers);
+    await callManager.startCall("22222222-2222-4222-8222-222222222222", "bob");
+    signaling.emit("call-accepted", { callId: callManager.getContext()!.callId, calleeId: "22222222-2222-4222-8222-222222222222" });
+    await flushPromises();
+    expect(MockRTCPeerConnection.instances.at(-1)!.config.iceServers).toEqual(servers);
   });
 
   it("2. caller full flow (startCall -> calling -> call-accepted -> connecting -> in-call -> hangup)", async () => {
@@ -323,9 +334,12 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       isErr = Boolean(error);
     });
 
-    const deniedManager = new CallManager({
+    const deniedManager = createCallManager({
       signaling: signaling as any,
-      getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied"))
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
+      getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied")),
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
     });
     deniedManager.onStatusMessage((status, error) => {
       lastStatus = status;
@@ -371,5 +385,14 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       expect.objectContaining({ type: "call-reject", callId: "second-call", reason: "busy" })
     );
     expect(callManager.getState()).toBe("calling");
+  });
+
+  it("11. ignores a repeated incoming-call with the same callId", () => {
+    const callId = "22222222-2222-4222-8222-222222222222";
+    signaling.emit("incoming-call", { callId, callerId: "abc", callerUsername: "alice" });
+    signaling.emit("incoming-call", { callId, callerId: "abc", callerUsername: "alice" });
+
+    expect(callManager.getState()).toBe("ringing");
+    expect(signaling.sentMessages).toHaveLength(0);
   });
 });

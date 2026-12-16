@@ -21,6 +21,14 @@ export interface ContactRecord {
   created_at: string;
 }
 
+export interface DeviceRecord {
+  id: string;
+  user_id: string;
+  platform: "android" | "ios" | "web";
+  token: string;
+  created_at: string;
+}
+
 export class Repository {
   constructor(private db: Database.Database) {}
 
@@ -114,5 +122,38 @@ export class Repository {
       WHERE c.user_id = ?
       ORDER BY u.username ASC
     `).all(userId) as Array<{ userId: string; username: string }>;
+  }
+
+  /**
+   * Saves a push token for a user. If the token is already stored (same
+   * phone, maybe a different account logged in now), it is moved to this
+   * user and keeps its id.
+   */
+  registerDevice(params: { id: string; userId: string; platform: DeviceRecord["platform"]; token: string }): DeviceRecord {
+    const now = new Date().toISOString();
+    return this.db.prepare(`
+      INSERT INTO devices (id, user_id, platform, token, created_at)
+      VALUES (?, ?, ?, ?, ?)
+      ON CONFLICT(token) DO UPDATE SET
+        user_id = excluded.user_id,
+        platform = excluded.platform,
+        created_at = excluded.created_at
+      RETURNING *
+    `).get(params.id, params.userId, params.platform, params.token, now) as DeviceRecord;
+  }
+
+  getDevicesForUser(userId: string): DeviceRecord[] {
+    return this.db.prepare("SELECT * FROM devices WHERE user_id = ? ORDER BY created_at ASC").all(userId) as DeviceRecord[];
+  }
+
+  /** Used when FCM reports a token as no longer valid. */
+  deleteDeviceByToken(token: string): void {
+    this.db.prepare("DELETE FROM devices WHERE token = ?").run(token);
+  }
+
+  /** Deletes a device only if it belongs to the user. Returns false otherwise. */
+  deleteDeviceForUser(id: string, userId: string): boolean {
+    const result = this.db.prepare("DELETE FROM devices WHERE id = ? AND user_id = ?").run(id, userId);
+    return result.changes > 0;
   }
 }

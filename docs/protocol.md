@@ -241,7 +241,10 @@ Confirms successful WebSocket authentication. Directly replies to the client `au
 Informs the client that authentication failed. Directly replies to the client `auth` message and **echoes its `id`**. The socket will be closed.
 
 **Payload Fields:**
-- `code` (`string`): Error code (e.g. `"INVALID_TOKEN"`, `"EXPIRED_TOKEN"`, `"USER_NOT_FOUND"`).
+- `code` (`string`): Error code, one of:
+  - `"INVALID_TOKEN"`: the JWT is malformed, wrongly signed, or expired. Close code `4003`.
+  - `"USER_NOT_FOUND"`: the JWT is valid but the account no longer exists. Close code `4003`.
+  - `"AUTH_TIMEOUT"`: no `auth` message arrived within 5 seconds of connecting. There is no client `id` to echo, so `id` is the fixed string `"auth-timeout"`. Close code `4001`.
 - `message` (`string`): Human-readable error description.
 
 **Example JSON:**
@@ -425,7 +428,7 @@ Relayed by the server to inform a peer that the call has ended or was terminated
 ---
 
 ### 3.10 `peer-offline`
-Delivered to the caller if the targeted callee is not currently connected to the signaling server. Directly replies to the caller's `call-request` and **echoes its `id`**.
+Delivered to the caller if the targeted callee is not currently connected to the signaling server. **Exception:** if the callee has registered push devices, the call rings instead, and `peer-offline` is sent only if no device accepted the push (see §4.4). Directly replies to the caller's `call-request` and **echoes its `id`**.
 
 **Payload Fields:**
 - `callId` (`string`, UUIDv4): Call session identifier.
@@ -581,6 +584,13 @@ Caller (Alice)            Signaling Server            Callee (Bob - Offline)
 2. Server queries internal connection registry and finds no active authenticated socket for Bob.
 3. Server directly replies with `peer-offline`, echoing Alice's request `id: "c_req_3"`.
 4. Alice transitions UI to "User unavailable / offline".
+
+**Exception: callee has registered push devices** (see [`push.md`](./push.md)). If Bob is offline but has at least one device registered via `POST /api/devices`, the server does **not** reply `peer-offline` straight away. Instead it:
+1. creates the call in the `"ringing"` state (the ring timeout applies as usual) and sends an `incoming_call` push to Bob's devices;
+2. when Bob connects and authenticates within the ring timeout, sends him `incoming-call` right after `auth-ok`. The flow then continues exactly as in Sequence 1 or 2;
+3. if the push could not be delivered to any device, removes the call and replies `peer-offline` (echoing Alice's request `id`), as above.
+
+While such a call is ringing, other callers trying Bob get `call-rejected` with `reason: "busy"`. No message schemas change.
 
 ---
 

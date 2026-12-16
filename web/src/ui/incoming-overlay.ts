@@ -1,4 +1,4 @@
-import type { CallManager } from "../call.js";
+import type { CallManager } from "@securecall/client-core";
 
 export function renderIncomingOverlay(container: HTMLElement, callManager: CallManager): () => void {
   const context = callManager.getContext();
