@@ -100,7 +100,7 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
         ItemSeparatorComponent={() => <View style={styles.separator} />}
         contentContainerStyle={contacts.length === 0 && styles.emptyContainer}
         ListEmptyComponent={
-          refreshing ? null : (
+          refreshing ? undefined : (
             <View style={styles.empty}>
               <Ionicons name="people-outline" size={40} color={colors.textMuted} />
               <Text style={type.heading}>No contacts yet</Text>

@@ -69,7 +69,7 @@ export interface SessionDescriptionLike {
 export interface PeerConnectionLike {
   readonly connectionState: string;
   readonly iceConnectionState: string;
-  readonly remoteDescription: { readonly type: string } | null;
+  readonly remoteDescription: { readonly type: string | null } | null;
   onicecandidate: ((event: any) => void) | null;
   ontrack: ((event: any) => void) | null;
   onconnectionstatechange: ((event: any) => void) | null;
