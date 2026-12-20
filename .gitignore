@@ -17,7 +17,7 @@ build/
 # Firebase / Google service-account keys
 *firebase-adminsdk*.json
 *service-account*.json
-
+secrets/
 
 # Database
 data/
