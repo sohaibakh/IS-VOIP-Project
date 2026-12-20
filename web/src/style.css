@@ -742,6 +742,17 @@ body {
   }
 }
 
+@media (max-width: 36rem) {
+  /* Under the name, so it does not squeeze it */
+  .contact {
+    flex-wrap: wrap;
+  }
+  .btn-reset-key {
+    order: 1;
+    margin: -0.75rem 0 -0.5rem 3.125rem;
+  }
+}
+
 @media (max-width: 26rem) {
   .btn-lg {
     padding-inline: 1rem;
