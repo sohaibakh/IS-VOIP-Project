@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
-import { colors, spacing, type } from "../theme";
-import { Avatar, CallButton, EncryptedBadge, PulseRings } from "../ui";
+import { colors, gutter, spacing, type } from "../theme";
+import { Button, Monogram } from "../ui";
 
 interface Props {
   callerName: string;
@@ -8,27 +8,32 @@ interface Props {
   onDecline: () => void;
 }
 
+/** The black block shown inside SheetLayer. */
 export function IncomingCallScreen({ callerName, onAccept, onDecline }: Props) {
   return (
-    <View style={styles.container}>
-      <View style={styles.peer}>
-        <EncryptedBadge />
-        <PulseRings mode="pulse">
-          <Avatar name={callerName} size={120} />
-        </PulseRings>
-        <Text style={type.title}>{callerName}</Text>
-        <Text style={[type.body, { color: colors.textMuted }]}>Incoming voice call</Text>
+    <View style={styles.sheet} accessibilityLiveRegion="assertive">
+      <Text style={[type.strong, { color: colors.paper }]}>Incoming Voice Call</Text>
+      <View style={styles.caller}>
+        <Monogram name={callerName} large />
+        <View style={styles.name}>
+          <Text style={[type.title, { color: colors.paper }]} numberOfLines={2}>
+            @{callerName}
+          </Text>
+          <Text style={[type.strong, { color: colors.onDarkSoft }]}>is calling you…</Text>
+        </View>
       </View>
-      <View style={styles.row}>
-        <CallButton icon="close" label="Decline" color={colors.danger} onPress={onDecline} />
-        <CallButton icon="call" label="Accept" color={colors.accent} onPress={onAccept} />
+      <View style={styles.actions}>
+        <Button title="Decline" icon="hangup" variant="danger" large onPress={onDecline} style={styles.action} />
+        <Button title="Accept" icon="phone" variant="paper" large onPress={onAccept} style={styles.action} />
       </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, justifyContent: "space-between", paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
-  peer: { alignItems: "center", gap: spacing.md, marginTop: spacing.lg },
-  row: { flexDirection: "row", justifyContent: "space-around", marginBottom: spacing.xxl, paddingHorizontal: spacing.lg }
+  sheet: { marginHorizontal: gutter, padding: spacing.xl, gap: spacing.xxl, backgroundColor: colors.ink, elevation: 24 },
+  caller: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
+  name: { flex: 1, gap: spacing.xs },
+  actions: { flexDirection: "row", gap: spacing.md },
+  action: { flex: 1 }
 });

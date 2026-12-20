@@ -1,11 +1,12 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Alert, AppState, StyleSheet } from "react-native";
+import { useEffect, useRef, useState } from "react";
+import { ActivityIndicator, Alert, AppState, StyleSheet, View } from "react-native";
 import { StatusBar } from "expo-status-bar";
-import { SafeAreaProvider, SafeAreaView } from "react-native-safe-area-context";
+import { SafeAreaProvider } from "react-native-safe-area-context";
 import { ApiError, loadAsyncStorage, type ApiClient, type CallContext, type CallState, type SessionStorageLike } from "@securecall/client-core";
 import type { Contact } from "@securecall/shared";
 import CallService, { type CallActionEvent } from "./modules/call-service";
 import { connectClients, createApi, disconnectClients, type Clients } from "./src/client";
+import { ReducedMotionProvider, SheetLayer, WipeLayer } from "./src/motion";
 import { loadServerUrl, requestCallPermissions, saveServerUrl, secureStorage } from "./src/platform";
 import { dismissIncomingCallNotification, registerForPush, showIncomingCallNotification, unregisterPush } from "./src/push";
 import { AuthScreen } from "./src/screens/AuthScreen";
@@ -15,13 +16,15 @@ import { IncomingCallScreen } from "./src/screens/IncomingCallScreen";
 import { colors } from "./src/theme";
 
 const ACTIVE_STATES: CallState[] = ["calling", "connecting", "in-call"];
+const NO_STATUS = { text: "", isError: false };
 
 export default function App() {
   const [storage, setStorage] = useState<SessionStorageLike | null>(null);
   const [serverUrl, setServerUrl] = useState("");
   const [clients, setClients] = useState<Clients | null>(null);
   const [call, setCall] = useState<{ state: CallState; context: CallContext | null }>({ state: "idle", context: null });
-  const [status, setStatus] = useState("");
+  const [status, setStatus] = useState(NO_STATUS);
+  const [callError, setCallError] = useState("");
   const serviceRunning = useRef(false);
   const stopPushTokenUpdates = useRef<(() => void) | null>(null);
   const ringingCallId = useRef<string | null>(null);
@@ -76,7 +79,7 @@ export default function App() {
         if (state === "ended" && context?.securityBlocked) {
           Alert.alert("Call blocked", context.endedReason ?? "The contact's security key changed.");
         }
-        if (state === "idle") setStatus("");
+        if (state === "idle") setStatus(NO_STATUS);
         if (state === "ringing" && context) {
           ringingCallId.current = context.callId;
           const pending = pendingCallAction.current;
@@ -103,7 +106,11 @@ export default function App() {
           serviceRunning.current = false;
         }
       }),
-      calls.onStatusMessage((text) => setStatus(text)),
+      calls.onStatusMessage((text, isError = false) => {
+        setStatus({ text, isError });
+        // A call that never starts (e.g. microphone blocked) has no call screen to show the reason on
+        if (isError && calls.getState() === "idle") setCallError(text);
+      }),
       signaling.on("auth-error", () => logout())
     ];
     const actionSubscription = CallService.addListener("onCallAction", onCallAction);
@@ -144,6 +151,7 @@ export default function App() {
   }
 
   function placeCall(contact: Contact) {
+    setCallError("");
     if (clients) withMicrophone(() => clients.calls.startCall(contact.userId, contact.username));
   }
 
@@ -151,34 +159,40 @@ export default function App() {
     if (clients) withMicrophone(() => clients.calls.acceptCall(), () => clients.calls.rejectCall());
   }
 
-  let screen: ReactNode;
-  if (!storage) {
-    screen = <ActivityIndicator style={styles.center} color={colors.accent} size="large" />;
-  } else if (!clients) {
-    screen = <AuthScreen initialServerUrl={serverUrl} storage={storage} onAuthenticated={start} />;
-  } else if (call.state === "ringing") {
-    screen = (
-      <IncomingCallScreen
-        callerName={call.context?.peerUsername ?? "Unknown"}
-        onAccept={acceptCall}
-        onDecline={() => clients.calls.rejectCall()}
-      />
-    );
-  } else if (call.state !== "idle") {
-    screen = <CallScreen calls={clients.calls} state={call.state} context={call.context} status={status} />;
-  } else {
-    screen = <ContactsScreen clients={clients} onCall={placeCall} onLogout={logout} />;
-  }
+  // The page (login or contacts) stays mounted; the incoming call and the call screen are layers above it
+  const ringing = clients !== null && call.state === "ringing";
+  const inCall = clients !== null && call.state !== "idle" && !ringing;
 
   return (
     <SafeAreaProvider>
-      <StatusBar style="light" />
-      <SafeAreaView style={styles.root}>{screen}</SafeAreaView>
+      <ReducedMotionProvider>
+        <StatusBar style={inCall || (storage && !clients) ? "light" : "dark"} />
+        <View style={styles.root}>
+          {!storage ? (
+            <ActivityIndicator style={styles.center} color={colors.ink} size="large" />
+          ) : !clients ? (
+            <AuthScreen initialServerUrl={serverUrl} storage={storage} onAuthenticated={start} />
+          ) : (
+            <ContactsScreen clients={clients} covered={ringing || inCall} callError={callError} onCall={placeCall} onLogout={logout} />
+          )}
+
+          <WipeLayer open={inCall}>
+            {clients && <CallScreen key={call.context?.callId} calls={clients.calls} state={call.state} context={call.context} status={status} />}
+          </WipeLayer>
+          <SheetLayer open={ringing}>
+            <IncomingCallScreen
+              callerName={call.context?.peerUsername ?? "Unknown"}
+              onAccept={acceptCall}
+              onDecline={() => clients?.calls.rejectCall()}
+            />
+          </SheetLayer>
+        </View>
+      </ReducedMotionProvider>
     </SafeAreaProvider>
   );
 }
 
 const styles = StyleSheet.create({
-  root: { flex: 1, backgroundColor: colors.bg },
+  root: { flex: 1, backgroundColor: colors.paper },
   center: { flex: 1 }
 });

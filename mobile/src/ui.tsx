@@ -1,228 +1,213 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Animated, Easing, Pressable, StyleSheet, Text, TextInput, View, type TextInputProps } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
-import { colors, radius, spacing, type } from "./theme";
+import { useState, type ReactNode } from "react";
+import { Animated, Pressable, StyleSheet, Text, TextInput, View, type StyleProp, type TextInputProps, type ViewStyle } from "react-native";
+import { Feather } from "@expo/vector-icons";
+import { Rise, useReducedMotion, useToggle } from "./motion";
+import { colors, spacing, type } from "./theme";
 
-type IconName = keyof typeof Ionicons.glyphMap;
+type IconName = keyof typeof Feather.glyphMap | "hangup";
 
-export function Button(props: {
-  title: string;
-  onPress: () => void;
-  variant?: "primary" | "secondary" | "danger";
-  icon?: IconName;
-  loading?: boolean;
-  disabled?: boolean;
-}) {
-  const { variant = "primary", loading, disabled } = props;
-  const bg = variant === "primary" ? colors.accent : variant === "danger" ? colors.danger : colors.surfaceRaised;
-  const fg = variant === "primary" ? colors.accentText : colors.text;
-  return (
-    <Pressable
-      accessibilityRole="button"
-      onPress={props.onPress}
-      disabled={disabled || loading}
-      style={({ pressed }) => [
-        styles.button,
-        variant === "secondary" && styles.buttonSecondary,
-        { backgroundColor: bg, opacity: disabled ? 0.5 : pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.98 : 1 }] }
-      ]}
-    >
-      {loading ? (
-        <ActivityIndicator color={fg} />
-      ) : (
-        <View style={styles.buttonInner}>
-          {props.icon && <Ionicons name={props.icon} size={18} color={fg} />}
-          <Text style={[styles.buttonText, { color: fg }]}>{props.title}</Text>
-        </View>
-      )}
-    </Pressable>
+function Icon({ name, color }: { name: IconName; color: string }) {
+  return name === "hangup" ? (
+    <Feather name="phone" size={20} color={color} style={styles.hangup} />
+  ) : (
+    <Feather name={name} size={20} color={color} />
   );
 }
 
-export function Field(props: TextInputProps & { label: string }) {
-  const { label, style, onFocus, onBlur, ...input } = props;
+const BUTTONS = {
+  primary: { background: colors.ink, pressed: "#35322D", text: colors.paper, border: "transparent" },
+  outline: { background: "transparent", pressed: "rgba(13,13,13,0.08)", text: colors.ink, border: colors.ink },
+  quiet: { background: "transparent", pressed: "rgba(13,13,13,0.08)", text: colors.ink, border: "transparent" },
+  paper: { background: colors.paper, pressed: colors.sand, text: colors.ink, border: "transparent" },
+  ghost: { background: "transparent", pressed: "rgba(244,240,234,0.12)", text: colors.paper, border: colors.onDarkSoft },
+  danger: { background: colors.danger, pressed: "#A92C23", text: "#FFFFFF", border: "transparent" }
+};
+
+export function Button(props: {
+  title?: string;
+  onPress: () => void;
+  variant?: keyof typeof BUTTONS;
+  icon?: IconName;
+  large?: boolean;
+  disabled?: boolean;
+  /** For toggles such as Speaker: filled while on. */
+  selected?: boolean;
+  accessibilityLabel?: string;
+  style?: StyleProp<ViewStyle>;
+}) {
+  const { variant = "primary", selected, disabled } = props;
+  const look = BUTTONS[selected ? "paper" : variant];
+  const reduced = useReducedMotion();
+  const [pressed, setPressed] = useState(false);
+  const press = useToggle(pressed); // feedback starts on press, then springs back
+  const scale = press.interpolate({ inputRange: [0, 1], outputRange: [1, reduced ? 1 : 0.97] });
+
+  return (
+    <Animated.View style={[props.style, { transform: [{ scale }] }]}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={props.accessibilityLabel ?? props.title}
+        accessibilityState={{ disabled, selected }}
+        disabled={disabled}
+        onPress={props.onPress}
+        onPressIn={() => setPressed(true)}
+        onPressOut={() => setPressed(false)}
+        style={[
+          styles.button,
+          props.large && styles.buttonLarge,
+          variant === "quiet" && styles.buttonQuiet,
+          { backgroundColor: pressed ? look.pressed : look.background, borderColor: look.border, opacity: disabled ? 0.45 : 1 }
+        ]}
+      >
+        {props.icon && <Icon name={props.icon} color={look.text} />}
+        {props.title !== undefined && (
+          <Text style={[type.strong, styles.buttonText, { color: look.text }]} numberOfLines={1}>
+            {props.title}
+          </Text>
+        )}
+      </Pressable>
+    </Animated.View>
+  );
+}
+
+export function Field(props: TextInputProps & { label: string; hint?: string }) {
+  const { label, hint, ...input } = props;
   const [focused, setFocused] = useState(false);
   return (
     <View style={styles.field}>
-      <Text style={type.label}>{label}</Text>
+      <Text style={styles.label}>{label}</Text>
       <TextInput
-        placeholderTextColor={colors.textFaint}
-        selectionColor={colors.accent}
-        cursorColor={colors.accent}
+        accessibilityLabel={label}
+        placeholderTextColor={colors.inkSoft}
+        selectionColor={colors.line}
+        cursorColor={colors.ink}
         autoCapitalize="none"
         autoCorrect={false}
-        style={[styles.input, focused && styles.inputFocused, style]}
-        onFocus={(e) => {
-          setFocused(true);
-          onFocus?.(e);
-        }}
-        onBlur={(e) => {
-          setFocused(false);
-          onBlur?.(e);
-        }}
         {...input}
+        style={[styles.input, focused && styles.inputFocused]}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+      />
+      {hint && <Text style={[type.small, { color: colors.inkSoft }]}>{hint}</Text>}
+    </View>
+  );
+}
+
+/** Two choices with a black block that slides between them. */
+export function Segmented(props: { options: [string, string]; second: boolean; onChange: (second: boolean) => void; disabled?: boolean }) {
+  const [width, setWidth] = useState(0);
+  const position = useToggle(props.second);
+  const translateX = position.interpolate({ inputRange: [0, 1], outputRange: [0, width / 2] });
+  return (
+    <View style={styles.segmented} onLayout={(e) => setWidth(e.nativeEvent.layout.width)}>
+      <Animated.View style={[styles.segmentBlock, { transform: [{ translateX }] }]} />
+      {props.options.map((option, i) => {
+        const selected = props.second === (i === 1);
+        return (
+          <Pressable
+            key={option}
+            accessibilityRole="button"
+            accessibilityState={{ selected, disabled: props.disabled }}
+            disabled={props.disabled}
+            onPress={() => props.onChange(i === 1)}
+            style={styles.segment}
+          >
+            <Text style={[type.strong, { color: selected ? colors.paper : colors.ink }]}>{option}</Text>
+          </Pressable>
+        );
+      })}
+    </View>
+  );
+}
+
+/** Square monogram, like the team slide. The large one is for black backgrounds. */
+export function Monogram({ name, large }: { name: string; large?: boolean }) {
+  const size = large ? 80 : 48;
+  return (
+    <View
+      importantForAccessibility="no-hide-descendants"
+      style={[styles.monogram, { width: size, height: size, backgroundColor: large ? colors.paper : colors.ink }]}
+    >
+      <Text style={[type.heavy, { fontSize: large ? 36 : 20, color: large ? colors.ink : colors.paper }]}>{name.charAt(0).toUpperCase()}</Text>
+    </View>
+  );
+}
+
+/** The striped triangle from the project deck. */
+export function Logo({ color, width = 36 }: { color: string; width?: number }) {
+  const unit = width / 84;
+  return (
+    <View importantForAccessibility="no-hide-descendants" style={{ width, height: 76 * unit }}>
+      {[0, 1, 2, 3, 4, 5, 6, 7, 8].map((i) => {
+        const half = 4.7 * (i + 1) * unit;
+        return (
+          <View
+            key={i}
+            style={[styles.logoPart, { left: 42 * unit - half, top: (4.9 + i * 8.45) * unit, width: half * 2, height: 3 * unit, backgroundColor: color }]}
+          />
+        );
+      })}
+      <View
+        style={[
+          styles.logoPart,
+          styles.logoTriangle,
+          { left: 17 * unit, top: 27 * unit, borderLeftWidth: 25 * unit, borderRightWidth: 25 * unit, borderBottomWidth: 49 * unit, borderBottomColor: color }
+        ]}
       />
     </View>
   );
 }
 
-export function Avatar({ name, size = 44 }: { name: string; size?: number }) {
+export function Notice({ text, isError }: { text: string; isError?: boolean }) {
+  if (!text) return null;
   return (
-    <View style={[styles.avatar, { width: size, height: size, borderRadius: size / 2 }]}>
-      <Text style={{ color: colors.accent, fontSize: size * 0.4, fontWeight: "700" }}>
-        {name.slice(0, 2).toUpperCase()}
-      </Text>
-    </View>
+    <Rise key={text}>
+      <View accessibilityLiveRegion="polite" style={[styles.notice, isError && styles.noticeError]}>
+        <Text style={[type.strong, { color: isError ? colors.dangerText : colors.ink }]}>{text}</Text>
+      </View>
+    </Rise>
   );
 }
 
-/**
- * Concentric rings around the peer's avatar (same signature as the web client):
- * they pulse outwards while ringing/connecting and sit still once the call is connected.
- */
-export function PulseRings({ size = 220, mode, children }: { size?: number; mode: "pulse" | "steady" | "none"; children: ReactNode }) {
-  const progress = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
-
-  useEffect(() => {
-    if (mode !== "pulse") {
-      progress.forEach((p) => p.setValue(0));
-      return;
-    }
-    // Same 2.4s period for every ring, staggered once at the start so they stay evenly spaced
-    const animations = progress.map((p, i) =>
-      Animated.sequence([
-        Animated.delay(i * 800),
-        Animated.loop(Animated.timing(p, { toValue: 1, duration: 2400, easing: Easing.out(Easing.cubic), useNativeDriver: true }))
-      ])
-    );
-    animations.forEach((a) => a.start());
-    return () => animations.forEach((a) => a.stop());
-  }, [mode, progress]);
-
-  const ring = { position: "absolute" as const, width: size, height: size, borderRadius: size / 2, borderWidth: 1 };
-
+/** Sand panel with a heading. */
+export function Panel({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <View style={{ width: size, height: size, alignItems: "center", justifyContent: "center" }}>
-      {mode === "pulse" &&
-        progress.map((p, i) => (
-          <Animated.View
-            key={i}
-            style={[
-              ring,
-              {
-                borderColor: "rgba(46,196,166,0.45)",
-                opacity: p.interpolate({ inputRange: [0, 0.02, 1], outputRange: [0, 0.9, 0] }),
-                transform: [{ scale: p.interpolate({ inputRange: [0, 1], outputRange: [0.6, 1.05] }) }]
-              }
-            ]}
-          />
-        ))}
-      {mode === "steady" &&
-        [0.72, 0.86, 1].map((scale, i) => (
-          <View
-            key={i}
-            style={[ring, { borderColor: `rgba(46,196,166,${[0.45, 0.22, 0.1][i]})`, transform: [{ scale }] }]}
-          />
-        ))}
+    <View style={styles.panel}>
+      <Text accessibilityRole="header" style={[type.heading, { color: colors.ink }]}>
+        {title}
+      </Text>
       {children}
     </View>
   );
 }
 
-/** Round icon button used on call screens. */
-export function CallButton(props: { icon: IconName; label: string; onPress: () => void; color?: string; active?: boolean }) {
-  const bg = props.color ?? (props.active ? colors.text : colors.surfaceRaised);
-  const fg = props.color ? (props.color === colors.accent ? colors.accentText : "#fff") : props.active ? colors.bg : colors.text;
-  return (
-    <View style={styles.callButtonWrap}>
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={props.label}
-        accessibilityState={{ selected: props.active }}
-        onPress={props.onPress}
-        style={({ pressed }) => [
-          styles.callButton,
-          !props.color && !props.active && styles.callButtonNeutral,
-          { backgroundColor: bg, opacity: pressed ? 0.85 : 1, transform: [{ scale: pressed ? 0.95 : 1 }] }
-        ]}
-      >
-        <Ionicons name={props.icon} size={28} color={fg} />
-      </Pressable>
-      <Text style={type.caption}>{props.label}</Text>
-    </View>
-  );
-}
-
-export function EncryptedBadge() {
-  return (
-    <View style={styles.badge}>
-      <Ionicons name="lock-closed" size={12} color={colors.accent} />
-      <Text style={[type.caption, { color: colors.accent, fontWeight: "600" }]}>End-to-end encrypted</Text>
-    </View>
-  );
-}
-
-/** Coloured dot + label, e.g. call state or connection state. */
-export function StatusLine({ color, children }: { color: string; children: string }) {
-  return (
-    <View style={styles.statusLine}>
-      <View style={[styles.dot, { backgroundColor: color }]} />
-      <Text style={[type.body, { color }]}>{children}</Text>
-    </View>
-  );
-}
-
-export function ErrorText({ children }: { children: string | null }) {
-  return children ? (
-    <View style={styles.error}>
-      <Ionicons name="alert-circle" size={16} color={colors.danger} />
-      <Text style={styles.errorText}>{children}</Text>
-    </View>
-  ) : null;
-}
-
 const styles = StyleSheet.create({
-  button: { height: 52, borderRadius: radius.md, alignItems: "center", justifyContent: "center", paddingHorizontal: spacing.xl },
-  buttonSecondary: { borderWidth: 1, borderColor: colors.border },
-  buttonInner: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  buttonText: { fontSize: 16, fontWeight: "600" },
-  field: { gap: spacing.sm },
-  input: {
-    height: 52,
-    borderRadius: radius.md,
-    borderWidth: 1,
-    borderColor: colors.border,
-    backgroundColor: colors.bg,
-    color: colors.text,
+  hangup: { transform: [{ rotate: "135deg" }] },
+  button: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 10,
     paddingHorizontal: spacing.lg,
-    fontSize: 16
+    paddingVertical: spacing.sm,
+    borderWidth: 1.5
   },
-  inputFocused: { borderColor: colors.accent },
-  avatar: { backgroundColor: colors.surfaceRaised, alignItems: "center", justifyContent: "center", borderWidth: 1, borderColor: colors.borderStrong },
-  callButtonWrap: { alignItems: "center", gap: spacing.sm },
-  callButton: { width: 72, height: 72, borderRadius: 36, alignItems: "center", justifyContent: "center" },
-  callButtonNeutral: { borderWidth: 1, borderColor: colors.border },
-  badge: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 6,
-    borderRadius: radius.pill,
-    backgroundColor: colors.accentSoft
-  },
-  statusLine: { flexDirection: "row", alignItems: "center", gap: spacing.sm },
-  dot: { width: 8, height: 8, borderRadius: 4 },
-  error: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: 10,
-    borderRadius: radius.md,
-    backgroundColor: colors.dangerSoft,
-    borderWidth: 1,
-    borderColor: "rgba(229,72,77,0.35)"
-  },
-  errorText: { color: "#FF9C9F", fontSize: 14, flex: 1 }
+  buttonLarge: { minHeight: 58 },
+  buttonQuiet: { paddingHorizontal: spacing.md },
+  buttonText: { flexShrink: 1 },
+  field: { gap: spacing.sm },
+  label: { fontSize: 14, lineHeight: 20, fontWeight: "600", color: colors.ink },
+  input: { minHeight: 50, borderWidth: 1.5, borderColor: colors.line, paddingHorizontal: 14.5, paddingVertical: 10, color: colors.ink, fontSize: 16 },
+  // Less padding makes up for the thicker border, so the text doesn't move
+  inputFocused: { borderWidth: 3, borderColor: colors.ink, paddingHorizontal: 13, paddingVertical: 8.5 },
+  segmented: { flexDirection: "row", backgroundColor: colors.sand },
+  segmentBlock: { position: "absolute", left: 0, top: 0, bottom: 0, width: "50%", backgroundColor: colors.ink },
+  segment: { flex: 1, minHeight: 48, alignItems: "center", justifyContent: "center" },
+  monogram: { alignItems: "center", justifyContent: "center" },
+  logoPart: { position: "absolute" },
+  logoTriangle: { width: 0, height: 0, borderLeftColor: "transparent", borderRightColor: "transparent" },
+  notice: { backgroundColor: colors.sand, paddingHorizontal: spacing.lg, paddingVertical: 14 },
+  noticeError: { backgroundColor: colors.dangerSoft },
+  panel: { backgroundColor: colors.sand, padding: spacing.xl, gap: spacing.lg }
 });
