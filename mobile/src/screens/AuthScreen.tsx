@@ -1,25 +1,27 @@
 import { useState } from "react";
-import { KeyboardAvoidingView, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import { KeyboardAvoidingView, ScrollView, StyleSheet, Text, View } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { LoginRequestSchema, RegisterRequestSchema } from "@securecall/shared";
 import type { ApiClient, SessionStorageLike } from "@securecall/client-core";
 import { createApi } from "../client";
-import { colors, radius, spacing, type } from "../theme";
-import { Button, ErrorText, Field } from "../ui";
+import { Reveal, Rise } from "../motion";
+import { colors, gutter, spacing, type } from "../theme";
+import { Button, Field, Logo, Notice, Segmented } from "../ui";
 
 interface Props {
   initialServerUrl: string;
   storage: SessionStorageLike;
-  onAuthenticated: (serverUrl: string, api: ApiClient) => void;
+  onAuthenticated: (serverUrl: string, api: ApiClient) => Promise<void>;
 }
 
 export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props) {
-  const [mode, setMode] = useState<"login" | "register">("login");
+  const insets = useSafeAreaInsets();
+  const [register, setRegister] = useState(false);
   const [serverUrl, setServerUrl] = useState(initialServerUrl);
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [inviteCode, setInviteCode] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState("");
   const [loading, setLoading] = useState(false);
 
   async function submit() {
@@ -28,16 +30,17 @@ export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props
       setError("Server address must look like http://192.168.1.20:3000");
       return;
     }
-    setError(null);
+    setError("");
     setLoading(true);
     try {
       const api = createApi(url, storage);
-      if (mode === "login") {
-        await api.login(validated(LoginRequestSchema.safeParse({ username, password })));
+      const credentials = { username: username.trim(), password };
+      if (register) {
+        await api.register(validated(RegisterRequestSchema.safeParse({ ...credentials, inviteCode: inviteCode.trim() })));
       } else {
-        await api.register(validated(RegisterRequestSchema.safeParse({ username, password, inviteCode })));
+        await api.login(validated(LoginRequestSchema.safeParse(credentials)));
       }
-      onAuthenticated(url, api);
+      await onAuthenticated(url, api);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Something went wrong");
     } finally {
@@ -45,49 +48,67 @@ export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props
     }
   }
 
+  function changeMode(next: boolean) {
+    setRegister(next);
+    setError("");
+  }
+
+  const action = register ? "Create account" : "Log in";
+  const busy = register ? "Creating account…" : "Logging in…";
+
   return (
-    <KeyboardAvoidingView style={styles.flex} behavior="padding">
-      <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
-        <View style={styles.brand}>
-          <View style={styles.logo}>
-            <Ionicons name="shield-checkmark" size={32} color={colors.accent} />
+    <KeyboardAvoidingView style={styles.page} behavior="padding">
+      <ScrollView contentContainerStyle={{ paddingBottom: insets.bottom + spacing.xxl }} keyboardShouldPersistTaps="handled" overScrollMode="never">
+        <View style={[styles.hero, { paddingTop: insets.top + spacing.xl }]}>
+          <View style={styles.heroTop}>
+            <Logo color={colors.paper} />
+            <Text style={[type.strong, { color: colors.paper }]}>Closed and invite-only</Text>
           </View>
-          <Text style={type.title}>SecureCall</Text>
-          <Text style={type.caption}>Private, end-to-end encrypted voice calls</Text>
+          <View style={styles.heroText}>
+            <Text accessibilityRole="header" style={[type.display, { color: colors.paper }]}>
+              {"Secure\nCall"}
+            </Text>
+            <Text style={[type.body, { color: colors.onDarkSoft }]}>Private, end-to-end encrypted voice calls.</Text>
+          </View>
         </View>
 
-        <View style={styles.tabs}>
-          {(["login", "register"] as const).map((m) => (
-            <Pressable key={m} onPress={() => setMode(m)} style={[styles.tab, mode === m && styles.tabActive]}>
-              <Text style={[styles.tabText, mode === m && styles.tabTextActive]}>
-                {m === "login" ? "Sign in" : "Create account"}
-              </Text>
-            </Pressable>
-          ))}
-        </View>
+        <Rise style={styles.panel}>
+          <Text accessibilityRole="header" style={[type.title, { color: colors.ink }]}>
+            {register ? "Create account" : "Welcome back"}
+          </Text>
+          <Segmented options={["Log in", "Register"]} second={register} onChange={changeMode} disabled={loading} />
 
-        <View style={styles.form}>
-          <Field
-            label="Server"
-            value={serverUrl}
-            onChangeText={setServerUrl}
-            placeholder="http://192.168.1.20:3000"
-            keyboardType="url"
-          />
-          <Field label="Username" value={username} onChangeText={setUsername} placeholder="alice" />
-          <Field
-            label="Password"
-            value={password}
-            onChangeText={setPassword}
-            placeholder={mode === "register" ? "At least 8 characters" : "••••••••"}
-            secureTextEntry
-          />
-          {mode === "register" && (
-            <Field label="Invite code" value={inviteCode} onChangeText={setInviteCode} placeholder="From an existing member" />
-          )}
-          <ErrorText>{error}</ErrorText>
-          <Button title={mode === "login" ? "Sign in" : "Create account"} onPress={submit} loading={loading} />
-        </View>
+          <View>
+            <View style={styles.fields}>
+              <Field label="Server" value={serverUrl} onChangeText={setServerUrl} placeholder="http://192.168.1.20:3000" keyboardType="url" />
+              <Field label="Username" value={username} onChangeText={setUsername} autoComplete="username" />
+              <Field
+                label="Password"
+                value={password}
+                onChangeText={setPassword}
+                secureTextEntry
+                autoComplete={register ? "new-password" : "current-password"}
+                hint={register ? "At least 8 characters" : undefined}
+                onSubmitEditing={register ? undefined : submit}
+              />
+            </View>
+            <Reveal open={register}>
+              <View style={styles.invite}>
+                <Field
+                  label="Invite code"
+                  value={inviteCode}
+                  onChangeText={setInviteCode}
+                  placeholder="sc_inv_…"
+                  editable={register}
+                  onSubmitEditing={submit}
+                />
+              </View>
+            </Reveal>
+          </View>
+
+          <Notice text={error} isError />
+          <Button title={loading ? busy : action} onPress={submit} disabled={loading} large />
+        </Rise>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -99,24 +120,11 @@ function validated<T>(result: { success: true; data: T } | { success: false; err
 }
 
 const styles = StyleSheet.create({
-  flex: { flex: 1 },
-  container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl, gap: spacing.xl },
-  brand: { alignItems: "center", gap: spacing.sm },
-  logo: {
-    width: 64,
-    height: 64,
-    borderRadius: radius.lg,
-    backgroundColor: colors.surface,
-    borderWidth: 1,
-    borderColor: colors.border,
-    alignItems: "center",
-    justifyContent: "center",
-    marginBottom: spacing.sm
-  },
-  tabs: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.xs },
-  tab: { flex: 1, height: 40, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
-  tabActive: { backgroundColor: colors.surfaceRaised },
-  tabText: { color: colors.textMuted, fontWeight: "600" },
-  tabTextActive: { color: colors.text },
-  form: { gap: spacing.lg }
+  page: { flex: 1, backgroundColor: colors.paper },
+  hero: { backgroundColor: colors.ink, paddingHorizontal: gutter, paddingBottom: spacing.xxl, gap: 40 },
+  heroTop: { flexDirection: "row", alignItems: "center", justifyContent: "space-between" },
+  heroText: { gap: spacing.lg },
+  panel: { paddingHorizontal: gutter, paddingTop: spacing.xxl, gap: spacing.xl },
+  fields: { gap: gutter },
+  invite: { paddingTop: gutter }
 });

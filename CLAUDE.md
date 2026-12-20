@@ -13,6 +13,8 @@ Phase 2 scope:
 1. `packages/client-core`: client logic shared by web and mobile (no platform APIs)
 2. `mobile/`: Android app (Expo development build + react-native-webrtc) with 1-to-1 calls phone↔web and phone↔phone on one local network, using client-core
 3. Android foreground service while a call is active
+4. Android incoming-call push (agreed by the team): FCM token registration in the app and a ringing call notification like WhatsApp (CallStyle, repeating ringtone, Accept/Decline buttons, shown over the lock screen). See `docs/push.md`
+5. Safety code (agreed by the team): during a call, web and mobile show a 20-digit code derived from both sides' DTLS fingerprints (SHA-256, injected into client-core). Users read it aloud to detect a man-in-the-middle on the signaling server. After the users compare the code and press "Codes match", the contact's key is saved on the device and later calls with a different key are blocked before connecting; "Reset key" in Contacts undoes it. Each device keeps a long-lived DTLS certificate (web: IndexedDB; Android: `expo-secure-store`, loaded into react-native-webrtc by `mobile/modules/call-service`). Client-only: no server, `packages/shared` or protocol changes, and nothing is sent over signaling. See `docs/threat-model.md` §3.3
 
 ## Decided stack
 
@@ -26,14 +28,14 @@ Phase 2 scope:
 | Database | SQLite via `better-sqlite3` |
 | Auth | JWT + invite codes, `argon2` for password hashing |
 | Web client | Vite + TypeScript (no UI framework unless needed) |
-| Mobile client | Expo (SDK 58) development build, React Native, `react-native-webrtc`, `expo-secure-store`, `expo-crypto`. Not Expo Go (WebRTC needs native code) |
+| Mobile client | Expo (SDK 58) development build, React Native, `react-native-webrtc`, `expo-secure-store`, `expo-crypto`, `expo-notifications` + `expo-task-manager` (incoming-call push). Not Expo Go (WebRTC needs native code) |
 | Testing | Vitest |
 
 ## Not decided yet (do NOT build)
 
 - Text chat, group calls, iOS
 - Any hosting or VPS deployment (none for now; everything runs locally)
-- The phone side of push (FCM registration in the app) and incoming-call screens. The server side is done, see `docs/push.md`
+- Push for web or iOS, and a "call cancelled" push when the caller hangs up before the callee answers
 
 If a task seems to need one of these, stop and ask.
 
@@ -108,6 +110,7 @@ Every message has: `type`, `id` (for correlation), and a typed payload. Define e
 
 - A call works between a real Android phone and the web client on the same network, in both directions, and phone to phone.
 - The call keeps running with the app in the background (foreground service notification shown).
+- With the app closed, calling that phone rings with an incoming-call notification; Accept answers the call, Decline rejects it (needs Firebase set up, see `docs/push.md`).
 
 ## Definition of done for Phase 1
 
