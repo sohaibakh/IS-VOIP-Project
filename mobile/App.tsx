@@ -73,6 +73,9 @@ export default function App() {
     const unsubscribers = [
       calls.onStateChange((state, context) => {
         setCall({ state, context });
+        if (state === "ended" && context?.securityBlocked) {
+          Alert.alert("Call blocked", context.endedReason ?? "The contact's security key changed.");
+        }
         if (state === "idle") setStatus("");
         if (state === "ringing" && context) {
           ringingCallId.current = context.callId;

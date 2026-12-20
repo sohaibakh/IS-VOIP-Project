@@ -22,6 +22,17 @@ interface CallServiceModule {
   /** Show the app over the lock screen and turn the screen on (while a call rings or is active). */
   setShowWhenLocked(on: boolean): void;
   addListener(event: "onCallAction", listener: (event: CallActionEvent) => void): EventSubscription;
+  /**
+   * Loads this device's long-lived DTLS certificate into react-native-webrtc, or makes one.
+   * `saved` is the "saved" value of an earlier result (keep it in secure storage), or null.
+   */
+  loadCertificate(saved: string | null): Promise<{
+    certificateId: string;
+    expires: number;
+    fingerprints: { algorithm: string; value: string }[];
+    /** Present when a new certificate was made: store it and pass it next time. */
+    saved?: string;
+  }>;
 }
 
 export default requireNativeModule<CallServiceModule>("CallService");

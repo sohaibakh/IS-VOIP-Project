@@ -12,7 +12,7 @@ import java.lang.ref.WeakReference
 
 /**
  * Call plumbing for Android: foreground service, voice-call audio mode, speakerphone,
- * and the ringing incoming-call notification with its Accept/Decline actions.
+ * the ringing incoming-call notification with its Accept/Decline actions, and the DTLS certificate.
  */
 class CallServiceModule : Module() {
   private val context: Context
@@ -79,6 +79,15 @@ class CallServiceModule : Module() {
           activity.setShowWhenLocked(on)
           activity.setTurnScreenOn(on)
         }
+      }
+    }
+
+    // Runs off the main thread. Needs react-native-webrtc loaded (import it in JS first).
+    AsyncFunction("loadCertificate") { saved: String? ->
+      try {
+        DtlsCertificates.load(saved)
+      } catch (e: LinkageError) {
+        throw IllegalStateException("WebRTC native library is not loaded yet", e)
       }
     }
   }
