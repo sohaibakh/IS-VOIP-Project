@@ -502,6 +502,19 @@ body {
   font-weight: 650;
 }
 
+.contact-handle,
+.verified-badge {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.verified-badge {
+  color: var(--ink-soft);
+  font-size: 0.875rem;
+  font-weight: 400;
+}
+
 .empty {
   max-width: 30rem;
   padding-block: 1.5rem;
@@ -606,6 +619,30 @@ body {
 
 .call-note.is-error {
   color: #ffb4a8;
+}
+
+.safety {
+  display: grid;
+  justify-items: start;
+  gap: 0.75rem;
+  width: 100%;
+  max-width: 34rem;
+  padding-top: 1.25rem;
+  border-top: 1px solid var(--ink-soft);
+  animation: rise var(--spring-time) var(--spring);
+}
+
+.safety-label {
+  font-weight: 650;
+}
+
+.safety-digits {
+  font-family: var(--heavy);
+  font-size: clamp(1.125rem, 5.2vw, 2rem);
+  font-variant-numeric: tabular-nums;
+  line-height: 1.2;
+  letter-spacing: 0.03em;
+  white-space: nowrap;
 }
 
 .call .waveform i {

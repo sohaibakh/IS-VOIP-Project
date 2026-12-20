@@ -11,9 +11,14 @@ android {
   defaultConfig {
     versionCode 1
     versionName "0.1.0"
+    consumerProguardFiles "proguard-rules.pro"
   }
 }
 
 dependencies {
   implementation "androidx.core:core-ktx:1.13.1"
+  // HeadlessJsTaskService for declining a call while the app isn't running (version comes from the app)
+  implementation "com.facebook.react:react-android"
+  // For DtlsCertificates (react-native-webrtc is already a dependency of the app)
+  implementation project(":react-native-webrtc")
 }

@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
 import { createApiClient, createCallManager, createSignalingClient } from "../src/index.js";
+import { createHash } from "node:crypto";
+
+const sha256 = async (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
 // React Native has no DOM, no crypto.randomUUID and (often) no TextDecoder.
 const PLATFORM_GLOBALS = [
@@ -100,7 +103,8 @@ describe("client-core without any platform globals", () => {
       getUserMedia: async () => ({ getTracks: () => [track], getAudioTracks: () => [track] }),
       createPeerConnection,
       generateId,
-      remoteAudio
+      remoteAudio,
+      sha256
     });
 
     await calls.startCall(BOB_ID, "bob");
@@ -148,7 +152,8 @@ describe("client-core without any platform globals", () => {
         getUserMedia: async () => ({ getTracks: () => [], getAudioTracks: () => [] }),
         createPeerConnection: broken,
         generateId: () => "id",
-        remoteAudio
+        remoteAudio,
+        sha256
       });
       expect(() => calls.destroy()).not.toThrow();
     }

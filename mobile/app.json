@@ -5,12 +5,13 @@
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
-    "userInterfaceStyle": "dark",
-    "backgroundColor": "#0B0F14",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F0EA",
     "android": {
       "package": "edu.securecall.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
-        "backgroundColor": "#0B0F14",
+        "backgroundColor": "#0D0D0D",
         "foregroundImage": "./assets/android-icon-foreground.png",
         "backgroundImage": "./assets/android-icon-background.png",
         "monochromeImage": "./assets/android-icon-monochrome.png"
@@ -25,6 +26,13 @@
       "blockedPermissions": ["android.permission.CAMERA"],
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["./plugins/with-dev-cleartext"]
+    "plugins": [
+      "./plugins/with-dev-cleartext",
+      "expo-notifications",
+      ["expo-dev-client", { "launchMode": "most-recent" }]
+    ],
+    "experiments": {
+      "tsconfigPaths": false
+    }
   }
 }

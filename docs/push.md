@@ -1,6 +1,6 @@
 # Push Notifications: Devices & Payload
 
-> **Status:** draft. This is the server side only; the phone side is not decided yet (see `CLAUDE.md`). The payload format is **to be confirmed with Person 4 (mobile notifications)**.
+> **Status:** server side and Android app side implemented (Android only; no web or iOS push). Payload format agreed by the team; schema `IncomingCallPushSchema` in `packages/shared/src/push.ts`.
 
 ## 1. Registering a device
 
@@ -37,7 +37,7 @@ Table `devices` (migration `002_devices`): `id`, `user_id` (FK → users, cascad
 
 ## 3. Incoming-call push
 
-> **To be confirmed with Person 4 (mobile notifications)** before the Android app relies on it.
+The payload is validated on the phone with `IncomingCallPushSchema` (`packages/shared`), via `parseIncomingCallPush` in `packages/client-core`.
 
 When a `call-request` targets a user who is **not connected** to signaling but has at least one registered device, the server sends an FCM **data-only, high-priority** message to each of their devices:
 
@@ -69,12 +69,37 @@ When a `call-request` targets a user who is **not connected** to signaling but h
 - `ttl` equals the ring timeout (`RING_TIMEOUT_MS`), so FCM drops the push if the phone can't be reached before the call stops ringing.
 - iOS is not supported yet (it would need APNs-specific fields).
 
-### What the mobile app does on receiving it
+### What the Android app does (`mobile/src/push.ts`)
 
-1. Show the incoming-call UI.
-2. Connect to `/ws` and send `auth` as usual.
-3. Right after `auth-ok`, the server sends the normal **`incoming-call`** message for the still-ringing call. From here the flow is identical to an online callee (`call-accept` / `call-reject`).
-4. If the call already ended (caller hung up, or the ring timeout passed), no `incoming-call` arrives. The app should then dismiss its UI.
+**Registration.** After every login or session restore, the app asks for notification permission, gets its FCM token (`expo-notifications`, `getDevicePushTokenAsync`) and calls `POST /api/devices`. It stores the returned `id` in secure storage and re-registers when FCM rotates the token. On logout it calls `DELETE /api/devices/:id` first (giving up after 3 s so logout is never blocked). If notification permission is denied, nothing is registered and calls still work while the app is open.
+
+**Receiving the push.** A background task (`expo-task-manager`, defined via `mobile/index.ts` so it also runs when the app was killed) validates the data with `parseIncomingCallPush`, ignores anything invalid or older than 45 s (the default ring timeout), and shows the **incoming-call notification** (native, `mobile/modules/call-service`, `IncomingCallNotification.kt`):
+
+- Android **CallStyle** notification with the caller's name and **Accept** / **Decline** buttons.
+- Rings with the phone's **default ringtone, repeating** (`FLAG_INSISTENT`) until answered, declined, cancelled by the app, or 45 s pass (`setTimeoutAfter`).
+- **Full-screen intent**: on a locked phone it opens the app over the lock screen (permission `USE_FULL_SCREEN_INTENT`); on an unlocked phone it is a heads-up notification.
+
+What each action does:
+
+| User action | App was killed | App running (background) |
+|---|---|---|
+| **Accept** | Ringing stops, app opens, restores the session and connects. Right after `auth-ok` the server re-sends `incoming-call` for the still-ringing call; the app answers it automatically (`call-accept`). | Same, the call is answered as soon as the app is in front |
+| **Decline** | Ringing stops. A short headless JS task (`DeclineCallTaskService` → `declineCallInBackground` in `mobile/src/push.ts`) connects with the saved session, waits for the re-sent `incoming-call` and replies `call-reject` (`declined`), then disconnects (gives up after 10 s) | Ringing stops, the running app sends `call-reject` |
+| **Tap the notification** | App opens on the in-app incoming-call screen; it keeps ringing until answered or declined there | Same |
+
+All protocol messages are sent by `client-core` (validated by the shared schemas); the native code only shows the notification and passes the button press to JS.
+
+**App in the background but still connected.** The server sends `incoming-call` over the WebSocket instead of a push. If that happens while the app is not in the foreground, the app shows the same ringing notification itself, and cancels it once the call stops ringing.
+
+**Known limits.** If the caller hangs up while the callee's app is killed, the phone keeps ringing until the 45 s timeout (the server sends no "call cancelled" push). Android may delay pushes in Doze mode. In development builds, a cold start from the notification reopens the most recent Metro server (`expo-dev-client` `launchMode: most-recent`), so Metro must be running.
+
+### Android setup (`google-services.json`)
+
+The app needs the Firebase Android config file to get an FCM token:
+
+1. Firebase console → the team's project → **Add app → Android**, package name `edu.securecall.app`.
+2. Download `google-services.json` into `mobile/` (committed to the repo: it identifies the Firebase project but contains no secret key; the server's service-account key is a different file and is never committed).
+3. `mobile/app.json` points to it (`android.googleServicesFile`) and enables the `expo-notifications` plugin. Rebuild the app after adding or changing it: `cd mobile && pnpm exec expo run:android`.
 
 ## 4. What the caller sees
 

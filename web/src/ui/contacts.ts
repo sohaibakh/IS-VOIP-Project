@@ -1,20 +1,25 @@
 import { api, ApiError } from "../api.js";
 import type { Contact } from "@securecall/shared";
+import type { VerifiedKeyStore } from "@securecall/client-core";
 import { find, icons, logo } from "./dom.js";
 
 export interface ContactsViewOptions {
   onCallContact: (userId: string, username: string) => void;
   onLogout: () => void;
+  verifiedKeys: VerifiedKeyStore;
 }
 
 export interface ContactsView {
   showNotice: (text: string, isError?: boolean) => void;
+  refreshVerified: () => void;
 }
 
 const errorText = (err: unknown, fallback: string) => (err instanceof ApiError ? err.message : fallback);
 
 export function renderContactsView(container: HTMLElement, options: ContactsViewOptions): ContactsView {
   const shownIds = new Set<string>();
+  let contacts: Contact[] = [];
+  let verified = new Set<string>();
 
   container.innerHTML = `
     <div class="page">
@@ -92,18 +97,61 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
     row.className = "contact";
     row.innerHTML = `
       <span class="monogram" aria-hidden="true"></span>
-      <span class="contact-name"></span>
-      <button type="button" class="btn btn-primary">${icons.phone}Voice Call</button>
+      <span class="contact-name"><span class="contact-handle"></span></span>
+      <button type="button" class="btn btn-primary btn-call">${icons.phone}Voice Call</button>
     `;
     find(row, ".monogram").textContent = contact.username.charAt(0).toUpperCase();
-    find(row, ".contact-name").textContent = `@${contact.username}`;
-    const button = find(row, "button");
+    find(row, ".contact-handle").textContent = `@${contact.username}`;
+    if (verified.has(contact.userId)) markVerified(row, contact);
+    const button = find(row, ".btn-call");
     button.setAttribute("aria-label", `Voice Call @${contact.username}`);
     button.addEventListener("click", () => options.onCallContact(contact.userId, contact.username));
     return row;
   }
 
-  function renderList(contacts: Contact[]) {
+  function markVerified(row: HTMLElement, contact: Contact) {
+    const badge = document.createElement("span");
+    badge.className = "verified-badge";
+    badge.title = "You compared safety codes with this contact";
+    badge.textContent = "✓ Verified";
+    find(row, ".contact-name").append(badge);
+
+    const reset = document.createElement("button");
+    reset.type = "button";
+    reset.className = "btn btn-quiet btn-reset-key";
+    reset.title = "Use after the contact reinstalled the app or got a new device";
+    reset.setAttribute("aria-label", `Reset key of @${contact.username}`);
+    reset.textContent = "Reset key";
+    reset.addEventListener("click", async () => {
+      reset.disabled = true;
+      try {
+        await options.verifiedKeys.remove(contact.userId);
+        verified.delete(contact.userId);
+        renderList();
+        showNotice(`Verification reset for @${contact.username}. Compare safety codes on your next call.`);
+      } catch {
+        reset.disabled = false;
+        showNotice("Could not reset the verification", true);
+      }
+    });
+    row.insertBefore(reset, find(row, ".btn-call"));
+  }
+
+  async function loadVerified() {
+    const next = new Set<string>();
+    await Promise.all(
+      contacts.map(async ({ userId }) => {
+        try {
+          if ((await options.verifiedKeys.get(userId)).length > 0) next.add(userId);
+        } catch {
+          // Unreadable: shown as not verified
+        }
+      })
+    );
+    verified = next;
+  }
+
+  function renderList() {
     let entering = 0;
     list.replaceChildren(
       ...contacts.map((contact) => {
@@ -124,7 +172,9 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
   async function loadContacts() {
     refresh.disabled = true;
     try {
-      renderList(await api.getContacts());
+      contacts = await api.getContacts();
+      await loadVerified();
+      renderList();
     } catch (err: unknown) {
       if (shownIds.size === 0) empty.textContent = "Contacts could not be loaded.";
       showNotice(errorText(err, "Failed to load contacts list"), true);
@@ -187,5 +237,5 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
   });
 
   void loadContacts();
-  return { showNotice };
+  return { showNotice, refreshVerified: () => void loadVerified().then(renderList) };
 }

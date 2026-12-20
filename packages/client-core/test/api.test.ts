@@ -65,6 +65,66 @@ describe("ApiClient", () => {
     );
   });
 
+  describe("push devices", () => {
+    const deviceId = "6f1c0c55-0f2e-4d8a-9a43-1d2b8f1f3b7e";
+
+    beforeEach(() => {
+      client.setSession({
+        token: "token-abc-123",
+        user: { userId: "11111111-1111-4111-8111-111111111111", username: "alice" }
+      });
+    });
+
+    it("registerDevice posts platform and token and returns the validated id", async () => {
+      fetchMock.mockResolvedValue({ ok: true, status: 201, text: async () => JSON.stringify({ id: deviceId }) });
+
+      await expect(client.registerDevice("android", "fcm-token-1")).resolves.toEqual({ id: deviceId });
+      expect(fetchMock).toHaveBeenCalledWith(
+        "http://127.0.0.1:3000/api/devices",
+        expect.objectContaining({
+          method: "POST",
+          body: JSON.stringify({ platform: "android", token: "fcm-token-1" }),
+          headers: expect.objectContaining({ Authorization: "Bearer token-abc-123" })
+        })
+      );
+    });
+
+    it("registerDevice rejects a response without a valid id", async () => {
+      fetchMock.mockResolvedValue({ ok: true, status: 201, text: async () => JSON.stringify({ id: "not-a-uuid" }) });
+
+      await expect(client.registerDevice("android", "fcm-token-1")).rejects.toMatchObject({
+        errorCode: "SCHEMA_VALIDATION_ERROR"
+      });
+    });
+
+    it("unregisterDevice sends DELETE for the device id", async () => {
+      fetchMock.mockResolvedValue({ ok: true, status: 204, text: async () => "" });
+
+      await expect(client.unregisterDevice(deviceId)).resolves.toBeUndefined();
+      expect(fetchMock).toHaveBeenCalledWith(
+        `http://127.0.0.1:3000/api/devices/${deviceId}`,
+        expect.objectContaining({ method: "DELETE" })
+      );
+    });
+
+    it("unregisterDevice treats 404 (already gone) as success", async () => {
+      fetchMock.mockResolvedValue({
+        ok: false,
+        status: 404,
+        statusText: "Not Found",
+        text: async () => JSON.stringify({ error: "Not Found", message: "Device not found", statusCode: 404 })
+      });
+
+      await expect(client.unregisterDevice(deviceId)).resolves.toBeUndefined();
+    });
+
+    it("unregisterDevice still throws other errors", async () => {
+      fetchMock.mockRejectedValue(new Error("offline"));
+
+      await expect(client.unregisterDevice(deviceId)).rejects.toMatchObject({ errorCode: "NETWORK_ERROR" });
+    });
+  });
+
   it("parses structured API errors from server", async () => {
     fetchMock.mockResolvedValue({
       ok: false,

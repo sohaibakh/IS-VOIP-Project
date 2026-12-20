@@ -29,6 +29,12 @@ export function openCallView(callManager: CallManager): CallView {
       <h1 class="display-sm" id="call-peer"></h1>
       ${waveform}
       <p class="call-note" id="call-note" role="status"></p>
+      <div class="safety" id="safety-code" hidden>
+        <p class="safety-label">Safety code</p>
+        <p class="safety-digits" id="safety-digits"></p>
+        <p class="call-note" id="safety-note"></p>
+        <button type="button" class="btn btn-paper" id="btn-mark-verified">Codes match: remember this contact's key</button>
+      </div>
     </div>
     <div class="call-controls">
       <button type="button" class="btn btn-ghost btn-lg" id="btn-toggle-mute"></button>
@@ -41,6 +47,12 @@ export function openCallView(callManager: CallManager): CallView {
   const note = find(layer, "#call-note");
   const mute = find<HTMLButtonElement>(layer, "#btn-toggle-mute");
   const hangup = find<HTMLButtonElement>(layer, "#btn-hangup");
+
+  const safety = find(layer, "#safety-code");
+  const safetyLabel = find(layer, ".safety-label");
+  const safetyDigits = find(layer, "#safety-digits");
+  const safetyNote = find(layer, "#safety-note");
+  const markVerified = find<HTMLButtonElement>(layer, "#btn-mark-verified");
 
   const peer = callManager.getContext()?.peerUsername || "Contact";
   find(layer, ".monogram").textContent = peer.charAt(0).toUpperCase();
@@ -60,6 +72,24 @@ export function openCallView(callManager: CallManager): CallView {
     layer.classList.toggle("is-muted", isMuted);
   }
 
+  /**
+   * Shown during "in-call" only. "Verified" appears only after the user said the codes
+   * matched (now or in an earlier call with the same key); the app never decides it alone.
+   */
+  function renderSafetyCode() {
+    const context = callManager.getContext();
+    const code = context?.safetyCode;
+    const unavailable = !code && Boolean(context?.safetyCodeUnavailable);
+    safety.hidden = callManager.getState() !== "in-call" || (!code && !unavailable);
+    safetyLabel.hidden = safetyDigits.hidden = !code;
+    safetyDigits.textContent = code ?? "";
+    markVerified.hidden = !code || Boolean(context?.peerVerified);
+    safetyNote.classList.toggle("is-error", unavailable);
+    if (unavailable) safetyNote.textContent = "Safety code unavailable: this call can't be verified.";
+    else if (context?.peerVerified) safetyNote.textContent = "✓ Verified by you: same key as when you compared codes.";
+    else safetyNote.textContent = "Read this code aloud. If it doesn't match, hang up.";
+  }
+
   function update(statusText: string, isError: boolean) {
     const state = callManager.getState();
     layer.dataset.state = state;
@@ -77,11 +107,18 @@ export function openCallView(callManager: CallManager): CallView {
     hangup.disabled = state === "ended";
     renderMute();
     renderTimer();
+    renderSafetyCode();
   }
 
   mute.addEventListener("click", () => {
     callManager.toggleMute();
     renderMute();
+  });
+  markVerified.addEventListener("click", async () => {
+    markVerified.disabled = true;
+    // On success the state listener updates this view with the verified label
+    if (!(await callManager.markPeerVerified())) markVerified.textContent = "Could not save. Try again";
+    markVerified.disabled = false;
   });
   hangup.addEventListener("click", () => callManager.hangup());
 

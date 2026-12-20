@@ -1,5 +1,5 @@
 import "./style.css";
-import { createCallManager, createSignalingClient } from "@securecall/client-core";
+import { createCallManager, createSignalingClient, createVerifiedKeyStore } from "@securecall/client-core";
 import { api } from "./api.js";
 import * as platform from "./platform.js";
 import { renderAuthView } from "./ui/auth.js";
@@ -19,6 +19,9 @@ const signaling = createSignalingClient({
   getToken: () => api.getToken()
 });
 
+// Contacts this user verified by comparing the safety code (this browser only)
+const verifiedKeys = createVerifiedKeyStore(platform.persistentStorage, () => api.getCurrentUser()?.userId);
+
 // Initialize WebRTC Call Manager
 const callManager = createCallManager({
   signaling,
@@ -26,7 +29,11 @@ const callManager = createCallManager({
   getUserMedia: platform.createGetUserMedia(),
   createPeerConnection: platform.createPeerConnection,
   generateId: platform.generateId,
-  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
+  sha256: platform.sha256,
+  verifiedKeys,
+  getCertificates: () => platform.loadCertificates(api.getCurrentUser()?.userId),
+  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined,
+  iceTransportPolicy: platform.resolveIceTransportPolicy()
 });
 
 /** Connect signaling and use the server's STUN/TURN list; keep the local defaults if it can't be fetched. */
@@ -76,6 +83,7 @@ function showPage() {
   if (page === "contacts") return;
   page = "contacts";
   contactsView = renderContactsView(appContainer, {
+    verifiedKeys,
     onCallContact: (userId, username) => void startCall(userId, username),
     onLogout: () => {
       callManager.hangup();
@@ -116,11 +124,18 @@ function updateAppView() {
     callView = null;
   }
 
-  if (isReturning) focusBeforeLayer?.focus({ preventScroll: true });
+  if (isReturning) {
+    focusBeforeLayer?.focus({ preventScroll: true });
+    contactsView?.refreshVerified(); // a contact can be verified during a call
+  }
 }
 
 // Subscribe to Call Manager events
-callManager.onStateChange((state) => {
+callManager.onStateChange((state, context) => {
+  // Stays on the contacts page after the call screen closes
+  if (state === "ended" && context?.securityBlocked && context.endedReason) {
+    contactsView?.showNotice(context.endedReason, true);
+  }
   if (state === "idle" || state === "calling") {
     currentStatusText = "";
     currentStatusIsError = false;

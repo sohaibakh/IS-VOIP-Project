@@ -4,7 +4,10 @@ import {
   AddContactResponseSchema,
   CreateInviteResponseSchema,
   IceConfigResponseSchema,
+  RegisterDeviceResponseSchema,
   ApiErrorResponseSchema,
+  type DevicePlatform,
+  type RegisterDeviceResponse,
   type RegisterRequest,
   type LoginRequest,
   type AuthResponse,
@@ -252,6 +255,34 @@ export class ApiClient {
     }
 
     return parsed.data.iceServers;
+  }
+
+  /**
+   * Registers this device's push token (docs/push.md §1). Call after login and whenever the token changes;
+   * registering a known token again keeps the same id.
+   */
+  public async registerDevice(platform: DevicePlatform, token: string): Promise<RegisterDeviceResponse> {
+    const rawData = await this.request<unknown>("/api/devices", {
+      method: "POST",
+      body: JSON.stringify({ platform, token })
+    }, true);
+
+    const parsed = RegisterDeviceResponseSchema.safeParse(rawData);
+    if (!parsed.success) {
+      throw new ApiError("Invalid response structure from register device endpoint", 500, "SCHEMA_VALIDATION_ERROR");
+    }
+
+    return parsed.data;
+  }
+
+  /** Removes a registered push device, e.g. on logout. A 404 means it is already gone and is not an error. */
+  public async unregisterDevice(deviceId: string): Promise<void> {
+    try {
+      await this.request<unknown>(`/api/devices/${encodeURIComponent(deviceId)}`, { method: "DELETE" }, true);
+    } catch (err) {
+      if (err instanceof ApiError && err.statusCode === 404) return;
+      throw err;
+    }
   }
 }
 
