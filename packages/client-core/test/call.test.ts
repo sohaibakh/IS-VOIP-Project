@@ -1,5 +1,14 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { computeSafetyCode, createCallManager, type CallContext, type CallManager, type CallState } from "../src/index.js";
+import {
+  computeSafetyCode,
+  createCallManager,
+  fingerprintBlock,
+  type CallContext,
+  type CallManager,
+  type CallManagerDeps,
+  type CallState,
+  type VerifiedKeyStore
+} from "../src/index.js";
 import { createHash } from "node:crypto";
 
 const sha256 = async (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
@@ -94,7 +103,7 @@ class MockRTCPeerConnection {
   public onconnectionstatechange: (() => void) | null = null;
   public oniceconnectionstatechange: (() => void) | null = null;
 
-  constructor(public config: RTCConfiguration) {
+  constructor(public config: any) {
     MockRTCPeerConnection.instances.push(this);
   }
 
@@ -628,5 +637,260 @@ describe("CallManager safety code", () => {
     await settle();
     expect(manager.getState()).toBe("ended");
     expect(manager.getContext()?.safetyCode).toBeUndefined();
+  });
+});
+
+describe("CallManager verified keys (blocking a changed key)", () => {
+  const FP_ALICE = "11:18:1F:26:2D:34:3B:42:49:50:57:5E:65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA";
+  const FP_BOB = "22:29:30:37:3E:45:4C:53:5A:61:68:6F:76:7D:84:8B:92:99:A0:A7:AE:B5:BC:C3:CA:D1:D8:DF:E6:ED:F4:FB";
+  const FP_BOB_PHONE = "44:4B:52:59:60:67:6E:75:7C:83:8A:91:98:9F:A6:AD:B4:BB:C2:C9:D0:D7:DE:E5:EC:F3:FA:01:08:0F:16:1D";
+  const FP_ATTACKER = "33:3A:41:48:4F:56:5D:64:6B:72:79:80:87:8E:95:9C:A3:AA:B1:B8:BF:C6:CD:D4:DB:E2:E9:F0:F7:FE:05:0C";
+  const sdpWith = (fp: string) => `v=0\r\ns=-\r\na=fingerprint:sha-256 ${fp}\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n`;
+  const ALICE_SDP = sdpWith(FP_ALICE);
+  const BOB_SDP = sdpWith(FP_BOB);
+  const BOB = "22222222-2222-4222-8222-222222222222";
+  const ALICE_ID = "11111111-1111-4111-8111-111111111111";
+
+  let signaling: MockSignalingClient;
+  let managers: CallManager[];
+  let saved: Map<string, string[]>;
+  let store: VerifiedKeyStore & { get: ReturnType<typeof vi.fn> };
+
+  const settle = async () => {
+    for (let i = 0; i < 30; i++) await Promise.resolve();
+  };
+
+  function makeManager(extra: Partial<CallManagerDeps> = {}) {
+    const manager = createCallManager({
+      signaling: signaling as any,
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
+      getUserMedia: vi.fn().mockImplementation(async () => new MockMediaStream()),
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      sha256,
+      verifiedKeys: store,
+      ...extra
+    });
+    managers.push(manager);
+    return manager;
+  }
+
+  async function callAsCaller(manager: CallManager, remoteSdp: string, connect = true) {
+    MockRTCPeerConnection.offerSdp = ALICE_SDP;
+    await manager.startCall(BOB, "bob");
+    const callId = manager.getContext()!.callId;
+    signaling.emit("call-accepted", { callId, calleeId: BOB });
+    await settle();
+    const pc = MockRTCPeerConnection.instances.at(-1)!;
+    signaling.emit("answer", { callId, calleeId: BOB, sdp: remoteSdp });
+    await settle();
+    if (connect && manager.getState() === "connecting") {
+      pc.connectionState = "connected";
+      pc.onconnectionstatechange?.();
+      await settle();
+    }
+    return { pc, callId };
+  }
+
+  async function callAsCallee(manager: CallManager, remoteSdp: string) {
+    const callId = crypto.randomUUID();
+    MockRTCPeerConnection.answerSdp = BOB_SDP;
+    signaling.emit("incoming-call", { callId, callerId: BOB, callerUsername: "bob" });
+    await manager.acceptCall();
+    const pc = MockRTCPeerConnection.instances.at(-1)!;
+    signaling.emit("offer", { callId, callerId: BOB, sdp: remoteSdp });
+    await settle();
+    return { pc, callId };
+  }
+
+  async function endAndIdle(manager: CallManager) {
+    manager.hangup();
+    vi.advanceTimersByTime(1600);
+    expect(manager.getState()).toBe("idle");
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockRTCPeerConnection.instances = [];
+    signaling = new MockSignalingClient();
+    managers = [];
+    saved = new Map();
+    store = {
+      get: vi.fn(async (peerId: string) => saved.get(peerId) ?? []),
+      add: async (peerId: string, fp: string) => void saved.set(peerId, [...(saved.get(peerId) ?? []), fp]),
+      remove: async (peerId: string) => void saved.delete(peerId)
+    };
+  });
+
+  afterEach(() => {
+    for (const m of managers) m.destroy();
+    vi.useRealTimers();
+  });
+
+  it("passes the device's long-lived certificate to every peer connection", async () => {
+    const cert = { id: "device-cert" };
+    const manager = makeManager({ getCertificates: async () => [cert] });
+    await callAsCaller(manager, BOB_SDP);
+    expect(MockRTCPeerConnection.instances[0].config).toEqual({ iceServers: [], certificates: [cert] });
+  });
+
+  it("still calls (with a per-call key) when the certificate can't be loaded", async () => {
+    const manager = makeManager({
+      getCertificates: async () => {
+        throw new Error("IndexedDB disabled");
+      }
+    });
+    await callAsCaller(manager, BOB_SDP);
+    expect(manager.getState()).toBe("in-call");
+    expect(MockRTCPeerConnection.instances[0].config).toEqual({ iceServers: [] });
+  });
+
+  it("first call is unverified; 'codes match' saves the contact's key", async () => {
+    const manager = makeManager();
+    await callAsCaller(manager, BOB_SDP);
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBe(false);
+
+    expect(await manager.markPeerVerified()).toBe(true);
+    expect(saved.get(BOB)).toEqual([fingerprintBlock(BOB_SDP)]);
+    expect(manager.getContext()?.peerVerified).toBe(true);
+    expect(manager.getState()).toBe("in-call");
+  });
+
+  it("refuses 'codes match' when there is no safety code or the call isn't connected", async () => {
+    const manager = makeManager();
+    expect(await manager.markPeerVerified()).toBe(false);
+    await callAsCaller(manager, "v=0\r\no=bob...");
+    expect(manager.getContext()?.safetyCodeUnavailable).toBe(true);
+    expect(await manager.markPeerVerified()).toBe(false);
+    expect(saved.size).toBe(0);
+  });
+
+  it("a later call with the verified key connects and shows as verified", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    const manager = makeManager();
+    await callAsCaller(manager, BOB_SDP);
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBe(true);
+  });
+
+  it("caller: blocks a changed key before the encrypted connection starts", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    const manager = makeManager();
+    const statuses: [string, boolean][] = [];
+    manager.onStatusMessage((t, e) => statuses.push([t, Boolean(e)]));
+
+    const { pc, callId } = await callAsCaller(manager, sdpWith(FP_ATTACKER));
+
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(pc.close).toHaveBeenCalled();
+    expect(manager.getState()).toBe("ended");
+    expect(manager.getContext()?.securityBlocked).toBe(true);
+    expect(manager.getContext()?.endedReason).toMatch(/Call blocked: bob's security key is not the one you verified/);
+    expect(statuses.at(-1)).toEqual([expect.stringMatching(/Call blocked/), true]);
+    expect(signaling.sentMessages).toContainEqual(expect.objectContaining({ type: "hangup", callId, reason: "error" }));
+  });
+
+  it("callee: blocks a changed key and never answers", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    const manager = makeManager();
+    const { pc, callId } = await callAsCallee(manager, sdpWith(FP_ATTACKER));
+
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(pc.createAnswer).not.toHaveBeenCalled();
+    expect(signaling.sentMessages.some((m) => m.type === "answer")).toBe(false);
+    expect(signaling.sentMessages).toContainEqual(expect.objectContaining({ type: "hangup", callId, reason: "error" }));
+    expect(manager.getContext()?.securityBlocked).toBe(true);
+  });
+
+  it("callee: accepts the verified key", async () => {
+    saved.set(BOB, [fingerprintBlock(ALICE_SDP)]);
+    const manager = makeManager();
+    const { pc } = await callAsCallee(manager, ALICE_SDP);
+    expect(pc.setRemoteDescription).toHaveBeenCalledWith({ type: "offer", sdp: ALICE_SDP });
+    expect(manager.getContext()?.peerVerified).toBe(true);
+  });
+
+  it("blocks a contact key with no fingerprint when the contact was verified", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    const manager = makeManager();
+    await callAsCaller(manager, "v=0\r\no=bob...");
+    expect(manager.getContext()?.securityBlocked).toBe(true);
+  });
+
+  it("accepts any of the contact's verified devices", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP), fingerprintBlock(sdpWith(FP_BOB_PHONE))]);
+    const manager = makeManager();
+    await callAsCaller(manager, sdpWith(FP_BOB_PHONE));
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBe(true);
+  });
+
+  it("after the verification is reset, a new key is allowed again (unverified)", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    await store.remove(BOB);
+    const manager = makeManager();
+    await callAsCaller(manager, sdpWith(FP_BOB_PHONE));
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBe(false);
+  });
+
+  it("unreadable storage: the call goes ahead, unverified", async () => {
+    store.get.mockRejectedValue(new Error("storage broken"));
+    const manager = makeManager();
+    await callAsCaller(manager, BOB_SDP);
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBe(false);
+  });
+
+  it("without a store nothing is blocked", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    const manager = makeManager({ verifiedKeys: undefined });
+    await callAsCaller(manager, sdpWith(FP_ATTACKER));
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.peerVerified).toBeUndefined();
+  });
+
+  it("waits for a slow store before applying the contact's key", async () => {
+    saved.set(BOB, [fingerprintBlock(BOB_SDP)]);
+    let release!: () => void;
+    store.get.mockImplementation(
+      (peerId: string) => new Promise<string[]>((resolve) => (release = () => resolve(saved.get(peerId) ?? [])))
+    );
+    const manager = makeManager();
+    const { pc } = await callAsCaller(manager, sdpWith(FP_ATTACKER), false);
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(manager.getState()).toBe("connecting");
+
+    release();
+    await settle();
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(manager.getContext()?.securityBlocked).toBe(true);
+  });
+
+  it("the whole flow: verify once, next call connects, a swapped key is blocked", async () => {
+    const manager = makeManager();
+    await callAsCaller(manager, BOB_SDP);
+    await manager.markPeerVerified();
+    await endAndIdle(manager);
+
+    await callAsCaller(manager, BOB_SDP);
+    expect(manager.getContext()?.peerVerified).toBe(true);
+    await endAndIdle(manager);
+
+    await callAsCaller(manager, sdpWith(FP_ATTACKER));
+    expect(manager.getState()).toBe("ended");
+    expect(manager.getContext()?.securityBlocked).toBe(true);
+    vi.advanceTimersByTime(1600);
+    expect(manager.getContext()).toBeNull(); // Nothing carried over to the next call
+  });
+
+  it("an incoming call from someone else is checked against that person's keys", async () => {
+    saved.set(ALICE_ID, [fingerprintBlock(ALICE_SDP)]);
+    const manager = makeManager();
+    await callAsCallee(manager, sdpWith(FP_ATTACKER)); // From bob, who was never verified
+    expect(store.get).toHaveBeenCalledWith(BOB);
+    expect(manager.getContext()?.securityBlocked).toBeUndefined();
+    expect(manager.getContext()?.peerVerified).toBe(false);
   });
 });
