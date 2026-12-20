@@ -62,9 +62,17 @@ Honesty in security design requires clear identification of non-goals and struct
 - **Call Records:** While call audio is never recorded or accessible to the server, call metadata can be logged and audited by the server operator.
 
 ### 3.3 Signaling Server Compromise (Man-in-the-Middle)
-- In Phase 1, WebRTC identity verification (such as Short Authentication String / safety number fingerprint verification displayed to users) is **not implemented**.
-- Consequently, if the signaling server itself is compromised or run by a malicious operator, the server could modify SDP offers/answers in flight and insert a rogue DTLS peer (a Man-in-the-Middle attack) without triggering an in-band cryptographic warning.
-- **Mitigation path for future phases:** Out-of-band DTLS fingerprint comparison / SAS safety numbers verified between callers.
+- **The risk:** a compromised or malicious signaling server could modify SDP offers/answers in flight and swap each side's DTLS fingerprint for its own, putting a rogue DTLS peer in the middle of the call (a man-in-the-middle). WebRTC itself raises no warning, because each side does complete a valid DTLS handshake, just with the attacker.
+- **Safety code (Phase 2):** during a call, both the web and Android clients show a 20-digit code, e.g. `48213 90577 12046 66318`. Each client takes every `a=fingerprint` line from its own SDP and from the other side's SDP (normalized, deduplicated, sorted), sorts the two sets so caller and callee use the same order, and hashes `securecall-safety-code-v1\n` + set 1 + `\n` + set 2 with SHA-256 (the platform's: `crypto.subtle` on web, `expo-crypto` on Android). Four groups of 10 hex characters, each taken modulo 100000, give the four 5-digit groups. If there is no man-in-the-middle, both sides hashed the same two real fingerprints and see the same code. If the server swapped keys, each side hashed a different attacker fingerprint and the codes differ.
+- The code is computed on each device and is **never sent** to the server or over signaling. No custom cryptography is involved: DTLS-SRTP is unchanged; the code only hashes fingerprints WebRTC already exchanges.
+- If a later offer or answer in the same call carries different remote fingerprints, the client does not apply it and ends the call with a security warning, so the server cannot swap keys after the users compared codes.
+- **Limits:**
+  - **It only helps if the users compare it by voice.** Callers must read the code aloud and check that it matches; nothing is compared automatically, and the app never shows "verified". A user who skips the check gets no protection.
+  - **It detects an attack; it does not prevent it.** A man-in-the-middle can still connect; a mismatched code tells the users to hang up. An attacker who can also imitate a caller's voice in real time could try to read out a fake code.
+  - **The client code is still trusted.** The web client is served by the same server operator; a malicious operator could serve modified JavaScript that shows a fake code or leaks audio. The safety code protects against SDP tampering in signaling, not against a compromised client (see 3.5). The Android app is safer here only because it is installed separately.
+  - **No code, no verification:** if the code can't be computed (e.g. `crypto.subtle` is missing on a plain `http://` LAN address in the browser, or an SDP has no fingerprint), the call still connects but the screen says "Safety code unavailable: this call can't be verified."
+  - **Per call, not per person:** browsers normally generate new DTLS keys for each call, so the code changes every call. There is no long-term identity key and no "remember this contact".
+  - **Older clients** that don't have this feature show no code; a call with one can't be verified.
 
 ### 3.4 IP Address Exposure Between Calling Peers
 - In standard direct WebRTC connections, STUN host and server-reflexive (`srflx`) ICE candidates expose each peer's public and local IP address directly to the other party.
