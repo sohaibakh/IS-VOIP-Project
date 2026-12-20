@@ -1,6 +1,32 @@
 import type { CallManager } from "@securecall/client-core";
 import { icons } from "./icons.js";
 
+/**
+ * Shown during "in-call" only. "Verified" appears only after the user said the codes
+ * matched (now or in an earlier call with the same key); the app never decides it alone.
+ */
+function renderSafetyCode(code: string | undefined, unavailable: boolean | undefined, verified: boolean | undefined): string {
+  if (code && /^[0-9 ]+$/.test(code)) {
+    const footer = verified
+      ? `<div class="safety-code-verified" id="safety-code-verified">${icons.shield(14)} Verified by you: same key as when you compared codes.</div>`
+      : `<div class="safety-code-hint">Read this code aloud. If it doesn't match, hang up.</div>
+         <button type="button" class="btn btn-secondary btn-sm" id="btn-mark-verified">Codes match: remember this contact's key</button>`;
+    return `
+      <div class="safety-code" id="safety-code">
+        <div class="safety-code-label">Safety code</div>
+        <div class="safety-code-digits">${code}</div>
+        ${footer}
+      </div>`;
+  }
+  if (unavailable) {
+    return `
+      <div class="safety-code safety-code-unavailable" id="safety-code">
+        Safety code unavailable: this call can't be verified.
+      </div>`;
+  }
+  return "";
+}
+
 export function renderCallView(
   container: HTMLElement,
   callManager: CallManager,
@@ -56,6 +82,8 @@ export function renderCallView(
               : `<div class="call-duration is-idle" id="call-timer">Voice Call</div>`
           }
 
+          ${state === "in-call" ? renderSafetyCode(context?.safetyCode, context?.safetyCodeUnavailable, context?.peerVerified) : ""}
+
           ${
             statusText
               ? `
@@ -95,6 +123,16 @@ export function renderCallView(
     muteBtn?.addEventListener("click", () => {
       callManager.toggleMute();
       render();
+    });
+
+    const verifyBtn = container.querySelector("#btn-mark-verified") as HTMLButtonElement | null;
+    verifyBtn?.addEventListener("click", async () => {
+      verifyBtn.disabled = true;
+      if (!(await callManager.markPeerVerified())) {
+        verifyBtn.disabled = false;
+        verifyBtn.textContent = "Could not save. Try again";
+      }
+      // On success the state listener re-renders with the verified label
     });
 
     const hangupBtn = container.querySelector("#btn-hangup") as HTMLButtonElement | null;

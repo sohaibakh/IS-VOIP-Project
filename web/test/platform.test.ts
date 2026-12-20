@@ -6,6 +6,51 @@ afterEach(() => {
 });
 
 describe("web platform", () => {
+  it("loadCertificates needs a logged-in user", async () => {
+    await expect(platform.loadCertificates(null)).rejects.toThrow();
+  });
+
+  it("loadCertificates makes one ECDSA certificate per user and reuses it, even without IndexedDB", async () => {
+    vi.stubGlobal("indexedDB", undefined);
+    class FakeCertificate {
+      expires = Date.now() + 1e10;
+    }
+    const generateCertificate = vi.fn(async () => new FakeCertificate());
+    vi.stubGlobal("RTCCertificate", FakeCertificate);
+    vi.stubGlobal("RTCPeerConnection", { generateCertificate });
+
+    const first = await platform.loadCertificates("user-a");
+    const again = await platform.loadCertificates("user-a");
+    const other = await platform.loadCertificates("user-b");
+
+    expect(again[0]).toBe(first[0]);
+    expect(other[0]).not.toBe(first[0]);
+    expect(generateCertificate).toHaveBeenCalledTimes(2);
+    expect(generateCertificate).toHaveBeenCalledWith(expect.objectContaining({ name: "ECDSA", namedCurve: "P-256" }));
+  });
+
+  it("persistentStorage uses localStorage and turns errors into rejections", async () => {
+    const data = new Map<string, string>();
+    vi.stubGlobal("localStorage", {
+      getItem: (k: string) => data.get(k) ?? null,
+      setItem: (k: string, v: string) => data.set(k, v),
+      removeItem: (k: string) => data.delete(k)
+    });
+    await platform.persistentStorage.setItem("k", "v");
+    expect(await platform.persistentStorage.getItem("k")).toBe("v");
+    vi.stubGlobal("localStorage", undefined);
+    await expect(platform.persistentStorage.getItem("k")).rejects.toThrow();
+  });
+
+  it("sha256 returns lowercase hex (NIST \"abc\" vector)", async () => {
+    expect(await platform.sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("sha256 rejects without crypto.subtle (plain http:// on a LAN address), with no fallback", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "id" });
+    await expect(platform.sha256("abc")).rejects.toThrow();
+  });
+
   it("stores the session in sessionStorage", () => {
     const data = new Map<string, string>();
     vi.stubGlobal("sessionStorage", {

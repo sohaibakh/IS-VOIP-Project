@@ -918,3 +918,85 @@ h3 {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* ---------- Safety code (verify the call by reading it aloud) ---------- */
+.safety-code {
+  width: 100%;
+  max-width: 460px;
+  margin: 4px auto 0;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--surface-raised);
+  text-align: center;
+}
+
+.safety-code-label {
+  font-size: 12px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.safety-code-digits {
+  font-family: var(--font-mono);
+  font-size: clamp(18px, 5vw, 28px);
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  word-spacing: 0.2em;
+  color: var(--text);
+}
+
+.safety-code-hint {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-muted);
+}
+
+.safety-code .btn {
+  margin-top: 12px;
+}
+
+.safety-code-verified {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.safety-code-unavailable {
+  color: var(--danger);
+  background: var(--danger-soft);
+  font-size: 14px;
+}
+
+.verified-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  white-space: nowrap;
+}
+
+.contact-actions {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.security-notice {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
