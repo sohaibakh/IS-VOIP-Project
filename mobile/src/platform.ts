@@ -7,6 +7,14 @@ import type { AsyncStorageLike, CreatePeerConnection, GetUserMedia } from "@secu
 
 export const generateId = (): string => Crypto.randomUUID();
 
+/** SHA-256 as lowercase hex, for the safety code. */
+export const sha256 = async (text: string): Promise<string> =>
+  (
+    await Crypto.digestStringAsync(Crypto.CryptoDigestAlgorithm.SHA256, text, {
+      encoding: Crypto.CryptoEncoding.HEX
+    })
+  ).toLowerCase();
+
 export const secureStorage: AsyncStorageLike = {
   getItem: (key) => SecureStore.getItemAsync(key),
   setItem: (key, value) => SecureStore.setItemAsync(key, value),

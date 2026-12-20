@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { CallContext, CallManager, CallState } from "@securecall/client-core";
 import CallService from "../../modules/call-service";
-import { colors, spacing, type } from "../theme";
+import { colors, radius, spacing, type } from "../theme";
 import { Avatar, CallButton, EncryptedBadge } from "../ui";
 
 interface Props {
@@ -33,6 +33,7 @@ export function CallScreen({ calls, state, context, status }: Props) {
         <Avatar name={name} size={120} />
         <Text style={type.title}>{name}</Text>
         <Text style={[type.body, { color: state === "ended" ? colors.danger : colors.textMuted }]}>{label}</Text>
+        {state === "in-call" && <SafetyCode code={context?.safetyCode} unavailable={context?.safetyCodeUnavailable} />}
       </View>
 
       <View style={styles.controls}>
@@ -44,6 +45,31 @@ export function CallScreen({ calls, state, context, status }: Props) {
       </View>
     </View>
   );
+}
+
+/** Never says "verified": only the two people can confirm the codes match. */
+function SafetyCode({ code, unavailable }: { code?: string; unavailable?: boolean }) {
+  if (code) {
+    return (
+      <View style={styles.safety}>
+        <Text style={type.label}>Safety code</Text>
+        <Text style={styles.safetyDigits} accessibilityLabel={`Safety code ${code.split("").join(" ")}`}>
+          {code}
+        </Text>
+        <Text style={[type.caption, styles.center]}>Read this code aloud. If it doesn't match, hang up.</Text>
+      </View>
+    );
+  }
+  if (unavailable) {
+    return (
+      <View style={styles.safety}>
+        <Text style={[type.caption, styles.center, { color: colors.danger }]}>
+          Safety code unavailable: this call can't be verified.
+        </Text>
+      </View>
+    );
+  }
+  return null;
 }
 
 function useElapsed(startedAt: number | undefined): string {
@@ -62,5 +88,17 @@ const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "space-between", paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
   peer: { alignItems: "center", gap: spacing.lg, marginTop: spacing.xxl },
   controls: { alignItems: "center", gap: spacing.xxl, marginBottom: spacing.xl },
-  row: { flexDirection: "row", gap: 56 }
+  row: { flexDirection: "row", gap: 56 },
+  safety: {
+    alignItems: "center",
+    gap: spacing.sm,
+    padding: spacing.lg,
+    borderRadius: radius.md,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surface,
+    alignSelf: "stretch"
+  },
+  safetyDigits: { fontSize: 26, fontWeight: "700", color: colors.text, letterSpacing: 2, fontVariant: ["tabular-nums"] },
+  center: { textAlign: "center" }
 });
