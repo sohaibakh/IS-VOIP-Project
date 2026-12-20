@@ -2,6 +2,7 @@ import {
   type IceCandidateInit
 } from "@securecall/shared";
 import type { SignalingClient } from "./signaling.js";
+import { computeSafetyCode, fingerprintBlock, type Sha256 } from "./safety-code.js";
 import type {
   CreatePeerConnection,
   GenerateId,
@@ -21,6 +22,10 @@ export interface CallContext {
   isCaller: boolean;
   startedAt?: number;
   endedReason?: string;
+  /** e.g. "48213 90577 12046 66318". Users must compare it by voice; it is never sent anywhere. */
+  safetyCode?: string;
+  /** True if the code could not be calculated: this call can't be verified. */
+  safetyCodeUnavailable?: boolean;
 }
 
 /** The part of the signaling client a call needs. */
@@ -44,6 +49,8 @@ export interface CallManagerDeps {
   createPeerConnection: CreatePeerConnection;
   generateId: GenerateId;
   remoteAudio?: RemoteAudioOutput;
+  /** SHA-256 of the UTF-8 text as lowercase hex, e.g. with crypto.subtle or expo-crypto. Used for the safety code. */
+  sha256: Sha256;
 }
 
 export type StateChangeListener = (state: CallState, context: CallContext | null) => void;
@@ -56,6 +63,7 @@ export class CallManager {
   private createPeerConnectionFn: CreatePeerConnection;
   private generateId: GenerateId;
   private remoteAudio?: RemoteAudioOutput;
+  private sha256: Sha256;
 
   private state: CallState = "idle";
   private context: CallContext | null = null;
@@ -64,6 +72,13 @@ export class CallManager {
   private pc: PeerConnectionLike | null = null;
   private pendingIceCandidates: IceCandidateInit[] = [];
   private isMutedState = false;
+
+  // Safety code inputs for the current call. The generation changes whenever a call
+  // ends, so a hash that finishes late is never applied to another call.
+  private callGeneration = 0;
+  private localSdp: string | null = null;
+  private remoteSdp: string | null = null;
+  private remoteFingerprints: string | null = null;
 
   private stateListeners = new Set<StateChangeListener>();
   private statusListeners = new Set<StatusMessageListener>();
@@ -76,6 +91,7 @@ export class CallManager {
     this.createPeerConnectionFn = options.createPeerConnection;
     this.generateId = options.generateId;
     this.remoteAudio = options.remoteAudio;
+    this.sha256 = options.sha256;
     this.setupSignalingListeners();
   }
 
@@ -215,6 +231,7 @@ export class CallManager {
     }
 
     const callId = this.generateId();
+    this.context = null;
     this.setState("calling", {
       callId,
       peerId: calleeId,
@@ -243,6 +260,7 @@ export class CallManager {
       return;
     }
 
+    this.context = null;
     this.setState("ringing", {
       callId,
       peerId: callerId,
@@ -310,6 +328,8 @@ export class CallManager {
     try {
       const offer = await pc.createOffer();
       await pc.setLocalDescription(offer);
+      if (this.pc !== pc) return; // The call ended meanwhile
+      this.recordLocalSdp(offer.sdp);
       if (offer.sdp) {
         this.signaling.sendOffer(callId, offer.sdp);
       }
@@ -329,12 +349,17 @@ export class CallManager {
     }
 
     const pc = this.pc!;
+    if (!this.acceptRemoteFingerprints(sdp)) return;
     try {
       await pc.setRemoteDescription({ type: "offer", sdp });
+      if (this.pc !== pc) return;
+      this.recordRemoteSdp(sdp);
       await this.flushPendingIceCandidates();
 
       const answer = await pc.createAnswer();
       await pc.setLocalDescription(answer);
+      if (this.pc !== pc) return;
+      this.recordLocalSdp(answer.sdp);
       if (answer.sdp) {
         this.signaling.sendAnswer(callId, answer.sdp);
       }
@@ -349,13 +374,84 @@ export class CallManager {
       return;
     }
 
+    const pc = this.pc;
+    if (!this.acceptRemoteFingerprints(sdp)) return;
     try {
-      await this.pc.setRemoteDescription({ type: "answer", sdp });
+      await pc.setRemoteDescription({ type: "answer", sdp });
+      if (this.pc !== pc) return;
+      this.recordRemoteSdp(sdp);
       await this.flushPendingIceCandidates();
     } catch (err: unknown) {
       this.emitStatus("Failed to handle WebRTC answer", true);
       this.hangup("SDP error");
     }
+  }
+
+  // --- SAFETY CODE ---
+  /**
+   * After the first remote description, a later offer or answer must carry the same
+   * fingerprints. Otherwise the server could swap keys after the users compared codes,
+   * so the call is ended instead of applying it.
+   */
+  private acceptRemoteFingerprints(sdp: string): boolean {
+    let block = "";
+    try {
+      block = fingerprintBlock(sdp);
+    } catch {
+      // Malformed: no usable fingerprint
+    }
+    // Pinned before setRemoteDescription, so two descriptions arriving together can't both pass
+    if (this.remoteFingerprints === null) {
+      this.remoteFingerprints = block;
+      return true;
+    }
+    if (block === this.remoteFingerprints) return true;
+
+    const message = "Security warning: the other side's encryption key changed during the call. Call ended.";
+    this.emitStatus(message, true);
+    if (this.context?.callId) {
+      try {
+        this.signaling.sendHangup(this.context.callId, "error");
+      } catch {
+        // Socket may already be disconnected
+      }
+    }
+    this.endCall(message);
+    return false;
+  }
+
+  /** Only the first local description of a call counts: it carries this connection's certificate. */
+  private recordLocalSdp(sdp: string | undefined): void {
+    if (this.localSdp !== null) return;
+    this.localSdp = sdp ?? "";
+    this.startSafetyCode();
+  }
+
+  private recordRemoteSdp(sdp: string): void {
+    if (this.remoteSdp !== null) return;
+    this.remoteSdp = sdp;
+    this.startSafetyCode();
+  }
+
+  /** Runs in the background: it never delays or breaks the call. */
+  private startSafetyCode(): void {
+    if (this.localSdp === null || this.remoteSdp === null) return;
+    const generation = this.callGeneration;
+    const localSdp = this.localSdp;
+    const remoteSdp = this.remoteSdp;
+
+    Promise.resolve()
+      .then(() => computeSafetyCode(localSdp, remoteSdp, this.sha256))
+      .then(
+        (safetyCode) => this.applySafetyCode(generation, { safetyCode, safetyCodeUnavailable: false }),
+        () => this.applySafetyCode(generation, { safetyCode: undefined, safetyCodeUnavailable: true })
+      );
+  }
+
+  private applySafetyCode(generation: number, update: Partial<CallContext>): void {
+    if (generation !== this.callGeneration || !this.context) return; // That call is over
+    if (this.state === "idle" || this.state === "ended") return;
+    this.setState(this.state, update); // Same state, new context: notifies listeners
   }
 
   // --- ICE CANDIDATES ---
@@ -576,6 +672,11 @@ export class CallManager {
 
     this.pendingIceCandidates = [];
     this.isMutedState = false;
+
+    this.callGeneration++;
+    this.localSdp = null;
+    this.remoteSdp = null;
+    this.remoteFingerprints = null;
   }
 
   public destroy(): void {

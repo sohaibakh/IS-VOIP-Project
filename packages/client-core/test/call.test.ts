@@ -1,5 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createCallManager, type CallManager, type CallState } from "../src/index.js";
+import { computeSafetyCode, createCallManager, type CallContext, type CallManager, type CallState } from "../src/index.js";
+import { createHash } from "node:crypto";
+
+const sha256 = async (text: string) => createHash("sha256").update(text, "utf8").digest("hex");
 
 // Mock Signaling Client
 class MockSignalingClient {
@@ -99,8 +102,10 @@ class MockRTCPeerConnection {
     this.addedTracks.push({ track, stream });
   }
 
-  createOffer = vi.fn().mockResolvedValue({ type: "offer", sdp: "v=0\r\no=alice..." });
-  createAnswer = vi.fn().mockResolvedValue({ type: "answer", sdp: "v=0\r\no=bob..." });
+  public static offerSdp = "v=0\r\no=alice...";
+  public static answerSdp = "v=0\r\no=bob...";
+  createOffer = vi.fn().mockImplementation(async () => ({ type: "offer", sdp: MockRTCPeerConnection.offerSdp }));
+  createAnswer = vi.fn().mockImplementation(async () => ({ type: "answer", sdp: MockRTCPeerConnection.answerSdp }));
 
   setLocalDescription = vi.fn().mockImplementation(async (desc: any) => {
     this.localDescription = desc;
@@ -133,6 +138,8 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
   beforeEach(() => {
     vi.useFakeTimers();
     MockRTCPeerConnection.instances = [];
+    MockRTCPeerConnection.offerSdp = "v=0\r\no=alice...";
+    MockRTCPeerConnection.answerSdp = "v=0\r\no=bob...";
     signaling = new MockSignalingClient();
     mockStream = new MockMediaStream();
     stateHistory = [];
@@ -142,7 +149,8 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       iceServers: [],
       generateId: () => crypto.randomUUID(),
       getUserMedia: vi.fn().mockResolvedValue(mockStream as any),
-      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      sha256
     });
 
     callManager.onStateChange((state) => {
@@ -339,7 +347,8 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       iceServers: [],
       generateId: () => crypto.randomUUID(),
       getUserMedia: vi.fn().mockRejectedValue(new Error("Permission denied")),
-      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      sha256
     });
     deniedManager.onStatusMessage((status, error) => {
       lastStatus = status;
@@ -394,5 +403,230 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
 
     expect(callManager.getState()).toBe("ringing");
     expect(signaling.sentMessages).toHaveLength(0);
+  });
+});
+
+describe("CallManager safety code", () => {
+  const FP_ALICE = "11:18:1F:26:2D:34:3B:42:49:50:57:5E:65:6C:73:7A:81:88:8F:96:9D:A4:AB:B2:B9:C0:C7:CE:D5:DC:E3:EA";
+  const FP_BOB = "22:29:30:37:3E:45:4C:53:5A:61:68:6F:76:7D:84:8B:92:99:A0:A7:AE:B5:BC:C3:CA:D1:D8:DF:E6:ED:F4:FB";
+  const FP_ATTACKER = "33:3A:41:48:4F:56:5D:64:6B:72:79:80:87:8E:95:9C:A3:AA:B1:B8:BF:C6:CD:D4:DB:E2:E9:F0:F7:FE:05:0C";
+  const sdpWith = (fp: string) => `v=0\r\ns=-\r\na=fingerprint:sha-256 ${fp}\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\n`;
+  const ALICE_SDP = sdpWith(FP_ALICE);
+  const BOB_SDP = sdpWith(FP_BOB);
+  const PEER = "22222222-2222-4222-8222-222222222222";
+
+  let signaling: MockSignalingClient;
+  let managers: CallManager[];
+
+  const settle = async () => {
+    for (let i = 0; i < 20; i++) await Promise.resolve();
+  };
+
+  function makeManager(hash: (text: string) => Promise<string> = sha256) {
+    const manager = createCallManager({
+      signaling: signaling as any,
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
+      getUserMedia: vi.fn().mockImplementation(async () => new MockMediaStream()),
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      sha256: hash
+    });
+    managers.push(manager);
+    return manager;
+  }
+
+  /** Caller side: offer = ALICE_SDP (ours), answer = remote. Returns the call's peer connection. */
+  async function connectAsCaller(manager: CallManager, remoteSdp = BOB_SDP) {
+    MockRTCPeerConnection.offerSdp = ALICE_SDP;
+    await manager.startCall(PEER, "bob");
+    const callId = manager.getContext()!.callId;
+    signaling.emit("call-accepted", { callId, calleeId: PEER });
+    await settle();
+    const pc = MockRTCPeerConnection.instances.at(-1)!;
+    signaling.emit("answer", { callId, calleeId: PEER, sdp: remoteSdp });
+    await settle();
+    pc.connectionState = "connected";
+    pc.onconnectionstatechange?.();
+    await settle();
+    return { pc, callId };
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    MockRTCPeerConnection.instances = [];
+    signaling = new MockSignalingClient();
+    managers = [];
+  });
+
+  afterEach(() => {
+    for (const m of managers) m.destroy();
+    vi.useRealTimers();
+  });
+
+  it("caller gets the code from the exact local and remote SDPs, without a state change", async () => {
+    const manager = makeManager();
+    const seen: [CallState, CallContext | null][] = [];
+    manager.onStateChange((state, context) => seen.push([state, context]));
+
+    await connectAsCaller(manager);
+
+    const expected = await computeSafetyCode(ALICE_SDP, BOB_SDP, sha256);
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.safetyCode).toBe(expected);
+    expect(manager.getContext()?.safetyCodeUnavailable).toBe(false);
+    // Listeners were told about the code, and no state other than the call flow's ones appeared
+    expect(seen.some(([, c]) => c?.safetyCode === expected)).toBe(true);
+    expect(seen.map(([s]) => s).filter((s, i, a) => s !== a[i - 1])).toEqual(["calling", "connecting", "in-call"]);
+  });
+
+  it("callee gets the same code as the caller", async () => {
+    const caller = makeManager();
+    await connectAsCaller(caller);
+    const callerCode = caller.getContext()!.safetyCode;
+
+    const callee = makeManager();
+    const callId = "44444444-4444-4444-8444-444444444444";
+    MockRTCPeerConnection.answerSdp = BOB_SDP;
+    signaling.emit("incoming-call", { callId, callerId: "alice-id", callerUsername: "alice" });
+    // The caller manager auto-rejects as busy; only the callee is ringing
+    await callee.acceptCall();
+    signaling.emit("offer", { callId, callerId: "alice-id", sdp: ALICE_SDP });
+    await settle();
+
+    const pc = MockRTCPeerConnection.instances.at(-1)!;
+    expect(pc.setRemoteDescription).toHaveBeenCalledWith({ type: "offer", sdp: ALICE_SDP });
+    expect(pc.setLocalDescription).toHaveBeenCalledWith({ type: "answer", sdp: BOB_SDP });
+    expect(callerCode).toMatch(/^\d{5} \d{5} \d{5} \d{5}$/);
+    expect(callee.getContext()?.safetyCode).toBe(callerCode);
+  });
+
+  it("a man-in-the-middle gives the two sides different codes", async () => {
+    // Server swaps keys: Alice gets the attacker's answer, Bob gets the attacker's offer.
+    const alice = makeManager();
+    await connectAsCaller(alice, sdpWith(FP_ATTACKER));
+
+    const bob = makeManager();
+    const callId = "55555555-5555-4555-8555-555555555555";
+    MockRTCPeerConnection.answerSdp = BOB_SDP;
+    signaling.emit("incoming-call", { callId, callerId: "alice-id", callerUsername: "alice" });
+    await bob.acceptCall();
+    signaling.emit("offer", { callId, callerId: "alice-id", sdp: sdpWith(FP_ATTACKER) });
+    await settle();
+
+    expect(alice.getContext()?.safetyCode).toBeDefined();
+    expect(bob.getContext()?.safetyCode).toBeDefined();
+    expect(alice.getContext()?.safetyCode).not.toBe(bob.getContext()?.safetyCode);
+  });
+
+  it("a missing fingerprint marks the code unavailable and the call still connects", async () => {
+    const manager = makeManager();
+    await connectAsCaller(manager, "v=0\r\no=bob...");
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.safetyCode).toBeUndefined();
+    expect(manager.getContext()?.safetyCodeUnavailable).toBe(true);
+  });
+
+  it("a failing sha256 (rejecting or throwing) marks the code unavailable and the call still connects", async () => {
+    const rejecting = vi.fn(async () => {
+      throw new Error("crypto.subtle is not available");
+    });
+    const throwing = vi.fn((): Promise<string> => {
+      throw new Error("sync failure");
+    });
+    for (const hash of [rejecting, throwing]) {
+      const manager = makeManager(hash);
+      await connectAsCaller(manager);
+      expect(hash).toHaveBeenCalled();
+      expect(manager.getState()).toBe("in-call");
+      expect(manager.getContext()?.safetyCode).toBeUndefined();
+      expect(manager.getContext()?.safetyCodeUnavailable).toBe(true);
+      manager.hangup();
+      vi.advanceTimersByTime(1600);
+    }
+  });
+
+  it("ends the call if a later offer changes the remote fingerprint, without applying it", async () => {
+    const manager = makeManager();
+    const statuses: [string, boolean][] = [];
+    manager.onStatusMessage((text, isError) => statuses.push([text, Boolean(isError)]));
+    const { pc, callId } = await connectAsCaller(manager);
+    expect(manager.getContext()?.safetyCode).toBeDefined();
+    pc.setRemoteDescription.mockClear();
+
+    signaling.emit("offer", { callId, callerId: PEER, sdp: sdpWith(FP_ATTACKER) });
+    await settle();
+
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(manager.getState()).toBe("ended");
+    expect(manager.getContext()?.endedReason).toMatch(/key changed/);
+    expect(statuses.at(-1)?.[1]).toBe(true);
+    expect(signaling.sentMessages).toContainEqual(expect.objectContaining({ type: "hangup", callId, reason: "error" }));
+    expect(pc.close).toHaveBeenCalled();
+  });
+
+  it("ends the call if a later answer changes the remote fingerprint", async () => {
+    const manager = makeManager();
+    const { pc, callId } = await connectAsCaller(manager);
+    pc.setRemoteDescription.mockClear();
+
+    signaling.emit("answer", { callId, calleeId: PEER, sdp: sdpWith(FP_ATTACKER) });
+    await settle();
+
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled();
+    expect(manager.getState()).toBe("ended");
+  });
+
+  it("applies a later offer with the same fingerprint (renegotiation)", async () => {
+    const manager = makeManager();
+    const { pc, callId } = await connectAsCaller(manager);
+    const code = manager.getContext()?.safetyCode;
+    pc.setRemoteDescription.mockClear();
+
+    const sameKey = BOB_SDP.replace("s=-", "s=renegotiated");
+    signaling.emit("offer", { callId, callerId: PEER, sdp: sameKey });
+    await settle();
+
+    expect(pc.setRemoteDescription).toHaveBeenCalledWith({ type: "offer", sdp: sameKey });
+    expect(manager.getState()).toBe("in-call");
+    expect(manager.getContext()?.safetyCode).toBe(code);
+  });
+
+  it("ignores a result that arrives after the call ended, and never carries a code to the next call", async () => {
+    const pending: ((hex: string) => void)[] = [];
+    const slow = (text: string) => new Promise<string>((resolve) => pending.push(() => sha256(text).then(resolve)));
+    const manager = makeManager(slow);
+    const seen: (CallContext | null)[] = [];
+    manager.onStateChange((_, context) => seen.push(context));
+
+    await connectAsCaller(manager);
+    expect(pending).toHaveLength(1);
+    manager.hangup();
+    vi.advanceTimersByTime(1600);
+    expect(manager.getState()).toBe("idle");
+
+    // Next call starts before the first hash finishes
+    MockRTCPeerConnection.offerSdp = ALICE_SDP;
+    await manager.startCall(PEER, "bob");
+    expect(manager.getContext()?.safetyCode).toBeUndefined();
+
+    seen.length = 0;
+    pending[0]("");
+    await settle();
+    expect(manager.getState()).toBe("calling");
+    expect(manager.getContext()?.safetyCode).toBeUndefined();
+    expect(manager.getContext()?.safetyCodeUnavailable).toBeUndefined();
+    expect(seen).toHaveLength(0);
+  });
+
+  it("ignores a result that arrives after the call ended (no next call)", async () => {
+    const pending: (() => void)[] = [];
+    const slow = (text: string) => new Promise<string>((resolve) => pending.push(() => void sha256(text).then(resolve)));
+    const manager = makeManager(slow);
+    await connectAsCaller(manager);
+    manager.hangup();
+    pending[0]();
+    await settle();
+    expect(manager.getState()).toBe("ended");
+    expect(manager.getContext()?.safetyCode).toBeUndefined();
   });
 });
