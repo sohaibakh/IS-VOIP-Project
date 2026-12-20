@@ -35,7 +35,8 @@ export async function connectClients(serverUrl: string, api: ApiClient): Promise
     iceServers,
     getUserMedia: platform.getUserMedia,
     createPeerConnection: platform.createPeerConnection,
-    generateId: platform.generateId
+    generateId: platform.generateId,
+    iceTransportPolicy: platform.iceTransportPolicy
     // remoteAudio: not needed, react-native-webrtc plays remote audio itself
   });
 

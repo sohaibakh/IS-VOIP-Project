@@ -1,9 +1,11 @@
 // Browser implementations of what @securecall/client-core needs injected.
+import { parseForceRelay } from "@securecall/client-core";
 import type {
   AsyncStorageLike,
   CreatePeerConnection,
   GetUserMedia,
   IceServerConfig,
+  IceTransportPolicy,
   RemoteAudioOutput,
   SessionStorageLike
 } from "@securecall/client-core";
@@ -76,6 +78,15 @@ export function resolveIceServers(envServers: string | undefined = (import.meta 
   }
 
   return defaultServers;
+}
+
+/** VITE_FORCE_TURN_RELAY=true sends every call through TURN, to test coturn. Dev only. */
+export function resolveIceTransportPolicy(
+  value: string | undefined = (import.meta as any).env?.VITE_FORCE_TURN_RELAY
+): IceTransportPolicy {
+  const policy = parseForceRelay(value);
+  if (policy === "relay") console.warn("VITE_FORCE_TURN_RELAY is on: calls only use TURN relay candidates");
+  return policy;
 }
 
 export function createGetUserMedia(): GetUserMedia {

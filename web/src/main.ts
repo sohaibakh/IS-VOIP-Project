@@ -32,7 +32,8 @@ const callManager = createCallManager({
   sha256: platform.sha256,
   verifiedKeys,
   getCertificates: () => platform.loadCertificates(api.getCurrentUser()?.userId),
-  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
+  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined,
+  iceTransportPolicy: platform.resolveIceTransportPolicy()
 });
 
 /** Connect signaling and use the server's STUN/TURN list; keep the local defaults if it can't be fetched. */

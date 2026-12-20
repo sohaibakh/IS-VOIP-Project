@@ -9,6 +9,7 @@ import type {
   GenerateId,
   GetUserMedia,
   IceServerConfig,
+  IceTransportPolicy,
   MediaStreamLike,
   PeerConnectionLike,
   RemoteAudioOutput
@@ -67,6 +68,8 @@ export interface CallManagerDeps {
    * Without it (or if it fails), WebRTC makes a new key for every call.
    */
   getCertificates?: () => Promise<unknown[]>;
+  /** "relay" forces every call through TURN (dev testing of coturn). Default: "all". */
+  iceTransportPolicy?: IceTransportPolicy;
 }
 
 export type StateChangeListener = (state: CallState, context: CallContext | null) => void;
@@ -82,6 +85,7 @@ export class CallManager {
   private sha256: Sha256;
   private verifiedKeys?: VerifiedKeyStore;
   private getCertificatesFn?: () => Promise<unknown[]>;
+  private iceTransportPolicy: IceTransportPolicy;
 
   private state: CallState = "idle";
   private context: CallContext | null = null;
@@ -115,6 +119,7 @@ export class CallManager {
     this.sha256 = options.sha256;
     this.verifiedKeys = options.verifiedKeys;
     this.getCertificatesFn = options.getCertificates;
+    this.iceTransportPolicy = options.iceTransportPolicy ?? "all";
     this.setupSignalingListeners();
   }
 
@@ -599,11 +604,12 @@ export class CallManager {
 
   // --- PEER CONNECTION SETUP ---
   private setupPeerConnection(callId: string): PeerConnectionLike {
-    const pc = this.createPeerConnectionFn(
-      this.certificates
-        ? { iceServers: this.iceServers, certificates: this.certificates }
-        : { iceServers: this.iceServers }
-    );
+    const pc = this.createPeerConnectionFn({
+      iceServers: this.iceServers,
+      ...(this.certificates ? { certificates: this.certificates } : {}),
+      // Only passed when forcing relay, so normal calls use the platform default
+      ...(this.iceTransportPolicy === "relay" ? { iceTransportPolicy: "relay" as const } : {})
+    });
     this.pc = pc;
 
     // Attach local audio tracks

@@ -27,3 +27,4 @@ export type { Sha256 } from "./safety-code.js";
 
 export { createVerifiedKeyStore } from "./verified-keys.js";
 export type { VerifiedKeyStore } from "./verified-keys.js";
+export { parseForceRelay } from "./platform.js";

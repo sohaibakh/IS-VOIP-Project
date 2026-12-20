@@ -51,6 +51,13 @@ describe("web platform", () => {
     await expect(platform.sha256("abc")).rejects.toThrow();
   });
 
+  it("VITE_FORCE_TURN_RELAY switches calls to relay-only", () => {
+    vi.spyOn(console, "warn").mockImplementation(() => {});
+    expect(platform.resolveIceTransportPolicy(undefined)).toBe("all");
+    expect(platform.resolveIceTransportPolicy("true")).toBe("relay");
+    expect(() => platform.resolveIceTransportPolicy("on")).toThrow();
+  });
+
   it("stores the session in sessionStorage", () => {
     const data = new Map<string, string>();
     vi.stubGlobal("sessionStorage", {
