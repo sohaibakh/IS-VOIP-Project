@@ -1,11 +1,24 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
+  <!-- Incoming-call notification: show over the lock screen like a phone call -->
+  <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+  <uses-permission android:name="android.permission.WAKE_LOCK" />
 
   <application>
     <service
       android:name="expo.modules.callservice.CallForegroundService"
       android:exported="false"
       android:foregroundServiceType="microphone" />
+
+    <!-- Decline button on the incoming-call notification -->
+    <receiver
+      android:name="expo.modules.callservice.IncomingCallActionReceiver"
+      android:exported="false" />
+
+    <!-- Sends call-reject from JS when the app was not running (headless task) -->
+    <service
+      android:name="expo.modules.callservice.DeclineCallTaskService"
+      android:exported="false" />
   </application>
 </manifest>

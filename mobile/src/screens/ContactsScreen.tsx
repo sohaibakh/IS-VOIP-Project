@@ -68,7 +68,11 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
   return (
     <View style={styles.container}>
       <View style={styles.header}>
-        <View style={{ gap: spacing.xs }}>
+        <View style={{ gap: spacing.xs, flex: 1 }}>
+          <View style={styles.brandRow}>
+            <Ionicons name="shield-checkmark" size={14} color={colors.accent} />
+            <Text style={[type.label, { color: colors.accent }]}>SecureCall</Text>
+          </View>
           <Text style={type.title}>Contacts</Text>
           <View style={styles.status}>
             <View style={[styles.dot, { backgroundColor: online ? colors.accent : colors.warning }]} />
@@ -83,12 +87,12 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
         </View>
       </View>
 
-      <View style={styles.addRow}>
+      <View style={[styles.addRow, styles.card]}>
         <View style={{ flex: 1 }}>
           <Field label="Add contact" value={newContact} onChangeText={setNewContact} placeholder="Username" onSubmitEditing={addContact} />
         </View>
         <View style={{ justifyContent: "flex-end" }}>
-          <Button title="Add" variant="secondary" onPress={addContact} loading={adding} />
+          <Button title="Add" icon="person-add" variant="secondary" onPress={addContact} loading={adding} />
         </View>
       </View>
       <ErrorText>{error}</ErrorText>
@@ -98,11 +102,14 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
         keyExtractor={(c) => c.userId}
         refreshControl={<RefreshControl refreshing={refreshing} onRefresh={refresh} tintColor={colors.accent} colors={[colors.accent]} />}
         ItemSeparatorComponent={() => <View style={styles.separator} />}
-        contentContainerStyle={contacts.length === 0 && styles.emptyContainer}
+        style={styles.list}
+        contentContainerStyle={contacts.length === 0 ? styles.emptyContainer : styles.listContent}
         ListEmptyComponent={
           refreshing ? undefined : (
             <View style={styles.empty}>
-              <Ionicons name="people-outline" size={40} color={colors.textMuted} />
+              <View style={styles.emptyIcon}>
+                <Ionicons name="people-outline" size={32} color={colors.accent} />
+              </View>
               <Text style={type.heading}>No contacts yet</Text>
               <Text style={[type.caption, { textAlign: "center" }]}>Add someone by username, or share an invite code.</Text>
             </View>
@@ -111,7 +118,10 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
         renderItem={({ item }) => (
           <View style={styles.row}>
             <Avatar name={item.username} />
-            <Text style={[type.body, { flex: 1 }]}>{item.username}</Text>
+            <View style={{ flex: 1 }}>
+              <Text style={[type.body, { fontWeight: "600" }]} numberOfLines={1}>{item.username}</Text>
+              <Text style={[type.caption, { color: colors.textFaint }]}>@{item.username}</Text>
+            </View>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Call ${item.username}`}
@@ -143,8 +153,12 @@ function IconButton(props: { icon: keyof typeof Ionicons.glyphMap; label: string
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, paddingHorizontal: spacing.xl, paddingTop: spacing.lg, gap: spacing.lg },
-  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start" },
+  container: { flex: 1, paddingHorizontal: spacing.lg, paddingTop: spacing.lg, gap: spacing.lg },
+  header: { flexDirection: "row", justifyContent: "space-between", alignItems: "flex-start", paddingHorizontal: spacing.xs },
+  brandRow: { flexDirection: "row", alignItems: "center", gap: 6 },
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.lg },
+  list: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, marginBottom: spacing.lg },
+  listContent: { paddingHorizontal: spacing.lg, paddingVertical: spacing.xs },
   headerActions: { flexDirection: "row", gap: spacing.sm },
   iconButton: {
     width: 44,
@@ -162,6 +176,15 @@ const styles = StyleSheet.create({
   row: { flexDirection: "row", alignItems: "center", gap: spacing.md, paddingVertical: spacing.md },
   separator: { height: StyleSheet.hairlineWidth, backgroundColor: colors.border },
   callButton: { width: 44, height: 44, borderRadius: 22, backgroundColor: colors.accent, alignItems: "center", justifyContent: "center" },
-  emptyContainer: { flexGrow: 1 },
-  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm, paddingBottom: 80 }
+  emptyContainer: { flexGrow: 1, padding: spacing.xl },
+  emptyIcon: {
+    width: 64,
+    height: 64,
+    borderRadius: 32,
+    backgroundColor: colors.accentSoft,
+    alignItems: "center",
+    justifyContent: "center",
+    marginBottom: spacing.sm
+  },
+  empty: { flex: 1, alignItems: "center", justifyContent: "center", gap: spacing.sm }
 });

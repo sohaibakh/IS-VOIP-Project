@@ -1,4 +1,5 @@
 import type { CallManager } from "@securecall/client-core";
+import { icons } from "./icons.js";
 
 export function renderCallView(
   container: HTMLElement,
@@ -35,42 +36,57 @@ export function renderCallView(
     else if (state === "in-call") stateLabel = "Connected (Encrypted Opus)";
     else if (state === "ended") stateLabel = context?.endedReason || "Call Ended";
 
+    const ringMode = state === "calling" || state === "connecting" ? "is-pulsing" : state === "in-call" ? "is-steady" : "";
+
     container.innerHTML = `
-      <div class="card call-card">
-        <div class="call-avatar">${peerName.charAt(0).toUpperCase()}</div>
-        <h2 class="call-peer-name">@${peerName}</h2>
-        <span class="call-state-badge call-state-${state}">${stateLabel}</span>
+      <div class="card call-card ${state === "ended" ? "call-state-ended-card" : ""}">
+        <span class="e2e-badge">${icons.lock(12)} End-to-end encrypted</span>
 
-        ${
-          state === "in-call"
-            ? `<div class="call-duration" id="call-timer">${formatDuration(durationSecs)}</div>`
-            : `<div class="call-duration" id="call-timer" style="color: var(--text-muted); font-size: 14px;">Voice Call</div>`
-        }
-
-        ${
-          statusText
-            ? `
-          <div class="alert ${isStatusError ? "alert-error" : "alert-info"}" style="margin: 0 auto 20px; max-width: 400px; text-align: center;">
-            ${statusText}
+        <div class="call-peer">
+          <div class="avatar-stage ${ringMode}">
+            <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+            <div class="call-avatar">${peerName.charAt(0).toUpperCase()}</div>
           </div>
-        `
-            : ""
-        }
+          <h2 class="call-peer-name">@${peerName}</h2>
+          <span class="call-state-badge call-state-${state}">${stateLabel}</span>
+
+          ${
+            state === "in-call"
+              ? `<div class="call-duration" id="call-timer">${formatDuration(durationSecs)}</div>`
+              : `<div class="call-duration is-idle" id="call-timer">Voice Call</div>`
+          }
+
+          ${
+            statusText
+              ? `
+            <div class="alert call-status ${isStatusError ? "alert-error" : "alert-info"}">
+              ${statusText}
+            </div>
+          `
+              : ""
+          }
+        </div>
 
         <div class="call-controls">
           ${
             state === "in-call" || state === "connecting"
               ? `
-            <button type="button" class="btn ${isMuted ? "btn-danger" : "btn-secondary"}" id="btn-toggle-mute">
-              ${isMuted ? "🔇 Unmute Mic" : "🎙️ Mute Mic"}
-            </button>
+            <div class="round-control">
+              <button type="button" class="btn btn-secondary btn-round ${isMuted ? "is-active" : ""}" id="btn-toggle-mute" aria-pressed="${isMuted}" aria-label="${isMuted ? "Unmute microphone" : "Mute microphone"}">
+                ${isMuted ? icons.micOff(26) : icons.mic(26)}
+              </button>
+              <span>${isMuted ? "Unmute Mic" : "Mute Mic"}</span>
+            </div>
           `
               : ""
           }
 
-          <button type="button" class="btn btn-danger" id="btn-hangup">
-            🛑 Hang Up
-          </button>
+          <div class="round-control">
+            <button type="button" class="btn btn-danger btn-round" id="btn-hangup" aria-label="Hang up">
+              ${icons.phoneOff(26)}
+            </button>
+            <span>Hang Up</span>
+          </div>
         </div>
       </div>
     `;

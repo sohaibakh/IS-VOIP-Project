@@ -1,5 +1,6 @@
 import { api, ApiError } from "../api.js";
 import type { Contact } from "@securecall/shared";
+import { icons } from "./icons.js";
 
 export interface ContactsViewOptions {
   onCallContact: (userId: string, username: string) => void;
@@ -38,62 +39,33 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
     container.innerHTML = `
       <header class="app-header">
         <div class="brand">
-          <span class="brand-icon">🔒</span>
+          <span class="brand-mark">${icons.shield(18)}</span>
           <span class="brand-title">SecureCall</span>
         </div>
         <div class="user-badge">
-          <span class="username-tag">👤 @${user?.username || "user"}</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-logout">Logout</button>
+          <span class="username-tag" title="Signed in as @${user?.username || "user"}">
+            <span class="avatar">${(user?.username || "u").charAt(0).toUpperCase()}</span>
+            <span class="hide-sm">@${user?.username || "user"}</span>
+          </span>
+          <button type="button" class="btn btn-ghost btn-sm" id="btn-logout" title="Log out">${icons.logout(16)} Logout</button>
         </div>
       </header>
 
       ${errorMessage ? `<div class="alert alert-error">${errorMessage}</div>` : ""}
       ${successMessage ? `<div class="alert alert-success">${successMessage}</div>` : ""}
 
-      <!-- Action Card: Add Contact & Invites -->
-      <div class="card">
-        <h3 style="font-size: 16px; font-weight: 700; margin-bottom: 12px;">Add Contact</h3>
-        <form id="add-contact-form" style="display: flex; gap: 8px;">
-          <input
-            class="form-input"
-            id="contact-username"
-            type="text"
-            placeholder="Username to add"
-            required
-            style="flex: 1;"
-          />
-          <button type="submit" class="btn btn-primary" id="btn-add-contact">Add Contact</button>
-        </form>
-
-        <div style="margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--border-color); display: flex; align-items: center; justify-content: space-between;">
-          <span style="font-size: 13px; color: var(--text-secondary);">Invite friends to SecureCall</span>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-invite">Generate Invite Code</button>
-        </div>
-
-        ${
-          generatedInviteCode
-            ? `
-          <div class="invite-box">
-            <span>Invite: <strong>${generatedInviteCode}</strong></span>
-            <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-invite">Copy</button>
-          </div>
-        `
-            : ""
-        }
-      </div>
-
       <!-- Contacts List Card -->
-      <div class="card">
+      <section class="card">
         <div class="contacts-header">
-          <h3 style="font-size: 16px; font-weight: 700;">Contacts (${contacts.length})</h3>
-          <button type="button" class="btn btn-secondary btn-sm" id="btn-refresh">🔄 Refresh</button>
+          <h3 class="card-title">Contacts <span class="count">${contacts.length}</span></h3>
+          <button type="button" class="btn btn-ghost btn-sm btn-icon" id="btn-refresh" title="Refresh contacts" aria-label="Refresh contacts">${icons.refresh(16)}</button>
         </div>
 
         ${
           isLoading
-            ? `<div style="text-align: center; padding: 24px; color: var(--text-secondary);">Loading contacts...</div>`
+            ? `<div class="loading-contacts"><span class="spinner"></span>Loading contacts...</div>`
             : contacts.length === 0
-            ? `<div class="empty-contacts">No contacts found. Add a user above or generate an invite code to get started.</div>`
+            ? `<div class="empty-contacts">${icons.users(36)}<strong>No contacts yet</strong><span>Add a user below or generate an invite code to get started.</span></div>`
             : `
             <div class="contacts-list">
               ${contacts
@@ -101,11 +73,11 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
                   (c) => `
                 <div class="contact-item">
                   <div class="contact-info">
-                    <div class="contact-avatar">${c.username.charAt(0).toUpperCase()}</div>
-                    <span class="contact-name">@${c.username}</span>
+                    <div class="avatar">${c.username.charAt(0).toUpperCase()}</div>
+                    <span class="contact-name">${c.username}<span class="contact-handle">@${c.username}</span></span>
                   </div>
-                  <button type="button" class="btn btn-success btn-sm btn-call" data-user-id="${c.userId}" data-username="${c.username}">
-                    📞 Voice Call
+                  <button type="button" class="btn btn-success btn-sm btn-call" data-user-id="${c.userId}" data-username="${c.username}" aria-label="Voice call ${c.username}">
+                    ${icons.phone(15)} Call
                   </button>
                 </div>
               `
@@ -114,7 +86,41 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
             </div>
           `
         }
-      </div>
+      </section>
+
+      <!-- Action Card: Add Contact & Invites -->
+      <section class="card">
+        <p class="section-label">Add contact</p>
+        <form id="add-contact-form" class="inline-form">
+          <input
+            class="form-input"
+            id="contact-username"
+            type="text"
+            placeholder="Username to add"
+            aria-label="Username to add"
+            required
+          />
+          <button type="submit" class="btn btn-primary" id="btn-add-contact">${icons.userPlus(16)} Add</button>
+        </form>
+
+        <div class="divider"></div>
+
+        <div class="invite-row">
+          <p>SecureCall is invite-only. Create a one-time code for a friend.</p>
+          <button type="button" class="btn btn-secondary btn-sm" id="btn-gen-invite">${icons.ticket(15)} Generate Invite Code</button>
+        </div>
+
+        ${
+          generatedInviteCode
+            ? `
+          <div class="invite-box">
+            <span class="invite-code">${generatedInviteCode}</span>
+            <button type="button" class="btn btn-secondary btn-sm" id="btn-copy-invite">Copy</button>
+          </div>
+        `
+            : ""
+        }
+      </section>
     `;
 
     // Attach event listeners

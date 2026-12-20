@@ -1,15 +1,10 @@
 /**
  * Data sent to a callee's phone when they are called while offline.
  * All values are strings because FCM data messages only carry strings.
- * Format documented in docs/push.md (to be confirmed with Person 4).
+ * Schema lives in packages/shared (IncomingCallPushSchema); format documented in docs/push.md.
  */
-export interface IncomingCallPush {
-  type: "incoming_call";
-  callId: string;
-  fromUserId: string;
-  fromName: string;
-  sentAt: string; // ISO 8601
-}
+export type { IncomingCallPush } from "@securecall/shared";
+import type { IncomingCallPush } from "@securecall/shared";
 
 /**
  * - "sent": FCM accepted the message

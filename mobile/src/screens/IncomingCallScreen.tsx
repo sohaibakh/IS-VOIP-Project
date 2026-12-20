@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from "react-native";
 import { colors, spacing, type } from "../theme";
-import { Avatar, CallButton, EncryptedBadge } from "../ui";
+import { Avatar, CallButton, EncryptedBadge, PulseRings } from "../ui";
 
 interface Props {
   callerName: string;
@@ -13,7 +13,9 @@ export function IncomingCallScreen({ callerName, onAccept, onDecline }: Props) {
     <View style={styles.container}>
       <View style={styles.peer}>
         <EncryptedBadge />
-        <Avatar name={callerName} size={120} />
+        <PulseRings mode="pulse">
+          <Avatar name={callerName} size={120} />
+        </PulseRings>
         <Text style={type.title}>{callerName}</Text>
         <Text style={[type.body, { color: colors.textMuted }]}>Incoming voice call</Text>
       </View>
@@ -27,6 +29,6 @@ export function IncomingCallScreen({ callerName, onAccept, onDecline }: Props) {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "space-between", paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
-  peer: { alignItems: "center", gap: spacing.lg, marginTop: spacing.xxl },
-  row: { flexDirection: "row", justifyContent: "space-around", marginBottom: spacing.xl }
+  peer: { alignItems: "center", gap: spacing.md, marginTop: spacing.lg },
+  row: { flexDirection: "row", justifyContent: "space-around", marginBottom: spacing.xxl, paddingHorizontal: spacing.lg }
 });

@@ -16,4 +16,6 @@ android {
 
 dependencies {
   implementation "androidx.core:core-ktx:1.13.1"
+  // HeadlessJsTaskService for declining a call while the app isn't running (version comes from the app)
+  implementation "com.facebook.react:react-android"
 }

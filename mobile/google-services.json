@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "1066941551913",
+    "project_id": "is-voip",
+    "storage_bucket": "is-voip.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:1066941551913:android:cecec4b2fd59a31ad35338",
+        "android_client_info": {
+          "package_name": "edu.securecall.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyCGy5TqQlruptgvasFgw-k3G7W4FcnqtUE"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

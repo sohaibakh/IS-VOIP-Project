@@ -1,4 +1,5 @@
 import { api, ApiError } from "../api.js";
+import { icons } from "./icons.js";
 
 export interface AuthViewOptions {
   onSuccess: () => void;
@@ -10,15 +11,17 @@ export function renderAuthView(container: HTMLElement, options: AuthViewOptions)
 
   function render() {
     container.innerHTML = `
-      <div class="card" style="margin-top: 40px;">
-        <div style="text-align: center; margin-bottom: 24px;">
-          <h2 style="font-size: 24px; font-weight: 700; margin-bottom: 6px;">SecureCall</h2>
-          <p style="color: var(--text-secondary); font-size: 14px;">End-to-End Encrypted Voice Calling</p>
-        </div>
+      <div class="auth-shell">
+      <div class="auth-hero">
+        <div class="brand-mark brand-mark-lg">${icons.shield(30)}</div>
+        <h1>SecureCall</h1>
+        <p>Private, end-to-end encrypted voice calls</p>
+      </div>
 
-        <div class="tab-container">
-          <button type="button" class="tab-btn ${!isRegisterMode ? "active" : ""}" id="tab-login">Log In</button>
-          <button type="button" class="tab-btn ${isRegisterMode ? "active" : ""}" id="tab-register">Register (Invite Only)</button>
+      <div class="card auth-card">
+        <div class="tab-container" role="tablist">
+          <button type="button" role="tab" aria-selected="${!isRegisterMode}" class="tab-btn ${!isRegisterMode ? "active" : ""}" id="tab-login">Log In</button>
+          <button type="button" role="tab" aria-selected="${isRegisterMode}" class="tab-btn ${isRegisterMode ? "active" : ""}" id="tab-register">Register (Invite Only)</button>
         </div>
 
         ${errorMessage ? `<div class="alert alert-error">${errorMessage}</div>` : ""}
@@ -45,10 +48,11 @@ export function renderAuthView(container: HTMLElement, options: AuthViewOptions)
               : ""
           }
 
-          <button type="submit" class="btn btn-primary" id="btn-submit" style="width: 100%; margin-top: 12px; padding: 12px;">
-            ${isRegisterMode ? "Register Account" : "Log In"}
-          </button>
+          <button type="submit" class="btn btn-primary btn-block" id="btn-submit">${isRegisterMode ? "Register Account" : "Log In"}</button>
         </form>
+      </div>
+
+      <p class="auth-footnote">${icons.lock(13)} Invite-only · Calls encrypted with WebRTC (DTLS-SRTP)</p>
       </div>
     `;
 

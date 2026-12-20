@@ -2,8 +2,8 @@ import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import type { CallContext, CallManager, CallState } from "@securecall/client-core";
 import CallService from "../../modules/call-service";
-import { colors, spacing, type } from "../theme";
-import { Avatar, CallButton, EncryptedBadge } from "../ui";
+import { colors, radius, spacing, type } from "../theme";
+import { Avatar, CallButton, EncryptedBadge, PulseRings, StatusLine } from "../ui";
 
 interface Props {
   calls: CallManager;
@@ -26,13 +26,23 @@ export function CallScreen({ calls, state, context, status }: Props) {
     setSpeaker(!speaker);
   }
 
+  const stateColor = state === "in-call" ? colors.accent : state === "ended" ? colors.danger : state === "calling" ? colors.warning : colors.info;
+  const stateText = state === "in-call" ? "Connected" : state === "ended" ? label : state === "calling" ? "Calling…" : "Connecting…";
+
   return (
     <View style={styles.container}>
       <View style={styles.peer}>
         <EncryptedBadge />
-        <Avatar name={name} size={120} />
+        <PulseRings mode={state === "in-call" ? "steady" : state === "ended" ? "none" : "pulse"}>
+          <Avatar name={name} size={120} />
+        </PulseRings>
         <Text style={type.title}>{name}</Text>
-        <Text style={[type.body, { color: state === "ended" ? colors.danger : colors.textMuted }]}>{label}</Text>
+        <StatusLine color={stateColor}>{stateText}</StatusLine>
+        {state === "in-call" ? (
+          <Text style={type.mono}>{label}</Text>
+        ) : state !== "ended" && status ? (
+          <Text style={[type.caption, { textAlign: "center" }]}>{status}</Text>
+        ) : null}
       </View>
 
       <View style={styles.controls}>
@@ -60,7 +70,16 @@ function useElapsed(startedAt: number | undefined): string {
 
 const styles = StyleSheet.create({
   container: { flex: 1, justifyContent: "space-between", paddingVertical: spacing.xxl, paddingHorizontal: spacing.xl },
-  peer: { alignItems: "center", gap: spacing.lg, marginTop: spacing.xxl },
-  controls: { alignItems: "center", gap: spacing.xxl, marginBottom: spacing.xl },
+  peer: { alignItems: "center", gap: spacing.md, marginTop: spacing.lg },
+  controls: {
+    alignItems: "center",
+    gap: spacing.xxl,
+    paddingTop: spacing.xl,
+    paddingBottom: spacing.lg,
+    borderRadius: radius.xl,
+    backgroundColor: colors.surface,
+    borderWidth: 1,
+    borderColor: colors.border
+  },
   row: { flexDirection: "row", gap: 56 }
 });

@@ -1,4 +1,5 @@
 import type { CallManager } from "@securecall/client-core";
+import { icons } from "./icons.js";
 
 export function renderIncomingOverlay(container: HTMLElement, callManager: CallManager): () => void {
   const context = callManager.getContext();
@@ -9,20 +10,28 @@ export function renderIncomingOverlay(container: HTMLElement, callManager: CallM
   overlayEl.id = "incoming-call-overlay";
 
   overlayEl.innerHTML = `
-    <div class="modal">
-      <div class="call-avatar" style="margin-bottom: 20px;">🔔</div>
-      <h3 style="font-size: 20px; font-weight: 700; margin-bottom: 8px;">Incoming Voice Call</h3>
-      <p style="color: var(--text-secondary); margin-bottom: 24px; font-size: 16px;">
-        @${callerName} is calling you...
-      </p>
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="incoming-title">
+      <span class="e2e-badge">${icons.lock(12)} End-to-end encrypted</span>
+      <div class="avatar-stage is-pulsing">
+        <span class="ring"></span><span class="ring"></span><span class="ring"></span>
+        <div class="call-avatar">${callerName.charAt(0).toUpperCase()}</div>
+      </div>
+      <h3 class="modal-title" id="incoming-title">@${callerName}</h3>
+      <p class="modal-subtitle">Incoming Voice Call</p>
 
-      <div style="display: flex; justify-content: center; gap: 16px;">
-        <button type="button" class="btn btn-success" id="btn-accept-call" style="padding: 12px 24px; font-size: 15px;">
-          📞 Accept
-        </button>
-        <button type="button" class="btn btn-danger" id="btn-reject-call" style="padding: 12px 24px; font-size: 15px;">
-          ✕ Decline
-        </button>
+      <div class="call-controls">
+        <div class="round-control">
+          <button type="button" class="btn btn-danger btn-round" id="btn-reject-call" aria-label="Decline call">
+            ${icons.x(28)}
+          </button>
+          <span>Decline</span>
+        </div>
+        <div class="round-control">
+          <button type="button" class="btn btn-success btn-round" id="btn-accept-call" aria-label="Accept call">
+            ${icons.phone(26)}
+          </button>
+          <span>Accept</span>
+        </div>
       </div>
     </div>
   `;

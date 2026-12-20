@@ -203,7 +203,8 @@ The app in `mobile/` is an Expo **development build** (not Expo Go: WebRTC needs
    ```
 2. Optional: copy `mobile/.env.example` to `mobile/.env.local` and set `EXPO_PUBLIC_SERVER_URL=http://<lan-ip>:3000`. You can also type the address on the sign-in screen.
 3. In the server's `.env`, set `STUN_URLS` / `TURN_URLS` to `<lan-ip>` instead of `localhost`; the app gets them from `/api/ice-config`.
-4. First run, or after native changes (installs the app on the phone):
+4. Make sure `mobile/google-services.json` exists (the team's Firebase Android config, committed to the repo). The build fails without it. To create it, see [`docs/push.md`](docs/push.md#android-setup-google-servicesjson).
+5. First run, or after native changes (installs the app on the phone):
    ```bash
    cd mobile && npx expo run:android
    ```

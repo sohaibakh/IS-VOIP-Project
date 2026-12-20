@@ -9,6 +9,7 @@
     "backgroundColor": "#0B0F14",
     "android": {
       "package": "edu.securecall.app",
+      "googleServicesFile": "./google-services.json",
       "adaptiveIcon": {
         "backgroundColor": "#0B0F14",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -25,7 +26,11 @@
       "blockedPermissions": ["android.permission.CAMERA"],
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["./plugins/with-dev-cleartext"],
+    "plugins": [
+      "./plugins/with-dev-cleartext",
+      "expo-notifications",
+      ["expo-dev-client", { "launchMode": "most-recent" }]
+    ],
     "experiments": {
       "tsconfigPaths": false
     }

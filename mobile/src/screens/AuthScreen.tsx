@@ -50,7 +50,7 @@ export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props
       <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
         <View style={styles.brand}>
           <View style={styles.logo}>
-            <Ionicons name="shield-checkmark" size={32} color={colors.accent} />
+            <Ionicons name="shield-checkmark" size={34} color={colors.accent} />
           </View>
           <Text style={type.title}>SecureCall</Text>
           <Text style={type.caption}>Private, end-to-end encrypted voice calls</Text>
@@ -66,7 +66,7 @@ export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props
           ))}
         </View>
 
-        <View style={styles.form}>
+        <View style={[styles.form, styles.card]}>
           <Field
             label="Server"
             value={serverUrl}
@@ -88,6 +88,11 @@ export function AuthScreen({ initialServerUrl, storage, onAuthenticated }: Props
           <ErrorText>{error}</ErrorText>
           <Button title={mode === "login" ? "Sign in" : "Create account"} onPress={submit} loading={loading} />
         </View>
+
+        <View style={styles.footnote}>
+          <Ionicons name="lock-closed" size={12} color={colors.textFaint} />
+          <Text style={[type.caption, { color: colors.textFaint }]}>Invite-only · Calls encrypted with WebRTC (DTLS-SRTP)</Text>
+        </View>
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -103,20 +108,26 @@ const styles = StyleSheet.create({
   container: { flexGrow: 1, justifyContent: "center", padding: spacing.xl, gap: spacing.xl },
   brand: { alignItems: "center", gap: spacing.sm },
   logo: {
-    width: 64,
-    height: 64,
+    width: 72,
+    height: 72,
     borderRadius: radius.lg,
     backgroundColor: colors.surface,
     borderWidth: 1,
-    borderColor: colors.border,
+    borderColor: "rgba(46,196,166,0.35)",
+    shadowColor: colors.accent,
+    shadowOpacity: 0.5,
+    shadowRadius: 24,
+    elevation: 8,
     alignItems: "center",
     justifyContent: "center",
     marginBottom: spacing.sm
   },
-  tabs: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.xs },
+  tabs: { flexDirection: "row", backgroundColor: colors.surface, borderRadius: radius.md, padding: spacing.xs, borderWidth: 1, borderColor: colors.border },
   tab: { flex: 1, height: 40, borderRadius: radius.sm, alignItems: "center", justifyContent: "center" },
   tabActive: { backgroundColor: colors.surfaceRaised },
   tabText: { color: colors.textMuted, fontWeight: "600" },
   tabTextActive: { color: colors.text },
-  form: { gap: spacing.lg }
+  form: { gap: spacing.lg },
+  card: { backgroundColor: colors.surface, borderRadius: radius.lg, borderWidth: 1, borderColor: colors.border, padding: spacing.xl },
+  footnote: { flexDirection: "row", alignItems: "center", justifyContent: "center", gap: 6 }
 });
