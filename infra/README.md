@@ -63,3 +63,26 @@ The more secure alternative is coturn's **TURN REST API** mode (`use-auth-secret
 - for local/LAN testing the extra moving part doesn't buy much.
 
 **Trade-off to state honestly:** any logged-in user can read the static TURN credential and use our TURN server as a relay until the password is changed. That's acceptable for a closed, invite-only local setup, but REST-API credentials should be adopted before any public deployment.
+
+## Testing that TURN really relays
+
+On one LAN, calls connect directly (`host` candidates) and never touch coturn, so a working call proves nothing about TURN. To test coturn, force relay-only mode:
+
+| Client | Setting | Where |
+|---|---|---|
+| Web | `VITE_FORCE_TURN_RELAY=true` | `web/.env`, then restart `pnpm --filter web dev` |
+| Mobile | `EXPO_PUBLIC_FORCE_TURN_RELAY=true` | `mobile/.env.local`, then restart `pnpm --filter mobile start` |
+
+Accepted values: `true`, `false`, or unset (= normal). Anything else stops the app with an error, so a typo can't make you test the wrong path. **Dev only: never enable it in a release build.** Setting it on one side is enough to force the call through TURN; set it on both to relay both directions.
+
+Then place a call and check:
+
+1. **Audio works.** If the call hangs in "connecting", TURN is broken: check the login, the `TURN_URLS` IP, the firewall (3478 UDP/TCP plus the relay port range), and `--external-ip` for Docker.
+2. **`chrome://webrtc-internals`** (web side): the selected candidate pair is of type `relay`.
+3. **coturn log** (`docker logs -f coturn-local`, or `turnserver -c infra/turnserver.conf -v`): `ALLOCATE` and `CREATE_PERMISSION` requests from the client, and a session close line with the bytes sent.
+
+Without the app, the WebRTC "Trickle ICE" sample page (webrtc.github.io/samples) shows whether coturn hands out `relay` (TURN) and `srflx` (STUN) candidates, and `turnutils_uclient -u <user> -w <password> -y <LAN-IP>` (ships with coturn) pushes test traffic through it.
+
+### What this does not test
+
+Relay mode uses the real TURN path, but both devices are still on the same network. A test with users on **two different networks** (for example a phone on mobile data) needs the server and coturn reachable from the internet, which means hosting. That is not decided yet (see CLAUDE.md), so it is not set up here.

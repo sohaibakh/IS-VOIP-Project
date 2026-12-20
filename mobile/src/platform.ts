@@ -3,7 +3,7 @@ import { PermissionsAndroid } from "react-native";
 import * as Crypto from "expo-crypto";
 import * as SecureStore from "expo-secure-store";
 import { mediaDevices, RTCPeerConnection } from "react-native-webrtc";
-import type { AsyncStorageLike, CreatePeerConnection, GetUserMedia } from "@securecall/client-core";
+import { parseForceRelay, type AsyncStorageLike, type CreatePeerConnection, type GetUserMedia } from "@securecall/client-core";
 
 export const generateId = (): string => Crypto.randomUUID();
 
@@ -16,6 +16,12 @@ export const secureStorage: AsyncStorageLike = {
 export const getUserMedia: GetUserMedia = (constraints) => mediaDevices.getUserMedia(constraints);
 
 export const createPeerConnection: CreatePeerConnection = (config) => new RTCPeerConnection(config);
+
+/**
+ * EXPO_PUBLIC_FORCE_TURN_RELAY=true sends every call through TURN, to test coturn. Dev only.
+ * Expo inlines the value at bundle time: restart `expo start` after changing it.
+ */
+export const iceTransportPolicy = parseForceRelay(process.env.EXPO_PUBLIC_FORCE_TURN_RELAY);
 
 const SERVER_URL_KEY = "securecall_server_url";
 

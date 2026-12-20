@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from "vitest";
-import { createCallManager, type CallManager, type CallState } from "../src/index.js";
+import { createCallManager, parseForceRelay, type CallManager, type CallState } from "../src/index.js";
 
 // Mock Signaling Client
 class MockSignalingClient {
@@ -167,6 +167,39 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
     signaling.emit("call-accepted", { callId: callManager.getContext()!.callId, calleeId: "22222222-2222-4222-8222-222222222222" });
     await flushPromises();
     expect(MockRTCPeerConnection.instances.at(-1)!.config.iceServers).toEqual(servers);
+  });
+
+  it("does not set iceTransportPolicy by default", async () => {
+    await callManager.startCall("22222222-2222-4222-8222-222222222222", "bob");
+    signaling.emit("call-accepted", { callId: callManager.getContext()!.callId, calleeId: "22222222-2222-4222-8222-222222222222" });
+    await flushPromises();
+    expect(MockRTCPeerConnection.instances.at(-1)!.config).not.toHaveProperty("iceTransportPolicy");
+  });
+
+  it("passes iceTransportPolicy 'relay' to the peer connection when forced", async () => {
+    const relayManager = createCallManager({
+      signaling: signaling as any,
+      iceServers: [],
+      generateId: () => crypto.randomUUID(),
+      getUserMedia: vi.fn().mockResolvedValue(mockStream as any),
+      createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      iceTransportPolicy: "relay"
+    });
+    callManager.destroy();
+    callManager = relayManager;
+    await relayManager.startCall("22222222-2222-4222-8222-222222222222", "bob");
+    signaling.emit("call-accepted", { callId: relayManager.getContext()!.callId, calleeId: "22222222-2222-4222-8222-222222222222" });
+    await flushPromises();
+    expect(MockRTCPeerConnection.instances.at(-1)!.config.iceTransportPolicy).toBe("relay");
+  });
+
+  it("parseForceRelay accepts only true/false/unset", () => {
+    expect(parseForceRelay(undefined)).toBe("all");
+    expect(parseForceRelay("")).toBe("all");
+    expect(parseForceRelay("false")).toBe("all");
+    expect(parseForceRelay("true")).toBe("relay");
+    expect(parseForceRelay(" TRUE ")).toBe("relay");
+    expect(() => parseForceRelay("yes")).toThrow(/FORCE_TURN_RELAY/);
   });
 
   it("2. caller full flow (startCall -> calling -> call-accepted -> connecting -> in-call -> hangup)", async () => {

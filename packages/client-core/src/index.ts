@@ -19,3 +19,4 @@ export { loadAsyncStorage } from "./async-storage.js";
 export type { AsyncStorageLike } from "./async-storage.js";
 
 export type * from "./platform.js";
+export { parseForceRelay } from "./platform.js";

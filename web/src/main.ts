@@ -26,7 +26,8 @@ const callManager = createCallManager({
   getUserMedia: platform.createGetUserMedia(),
   createPeerConnection: platform.createPeerConnection,
   generateId: platform.generateId,
-  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
+  remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined,
+  iceTransportPolicy: platform.resolveIceTransportPolicy()
 });
 
 /** Connect signaling and use the server's STUN/TURN list; keep the local defaults if it can't be fetched. */

@@ -85,7 +85,24 @@ export interface PeerConnectionLike {
 
 export type GetUserMedia = (constraints: { audio: boolean; video: boolean }) => Promise<MediaStreamLike>;
 
-export type CreatePeerConnection = (config: { iceServers: IceServerConfig[] }) => PeerConnectionLike;
+/** "relay" makes WebRTC use TURN only (no direct or STUN path). For testing coturn. */
+export type IceTransportPolicy = "all" | "relay";
+
+export type CreatePeerConnection = (config: {
+  iceServers: IceServerConfig[];
+  iceTransportPolicy?: IceTransportPolicy;
+}) => PeerConnectionLike;
+
+/**
+ * Reads a FORCE_TURN_RELAY-style env value: "true" -> "relay", unset/empty/"false" -> "all".
+ * Anything else throws, so a typo doesn't silently test the wrong path.
+ */
+export function parseForceRelay(value: string | undefined): IceTransportPolicy {
+  const v = (value ?? "").trim().toLowerCase();
+  if (v === "" || v === "false") return "all";
+  if (v === "true") return "relay";
+  throw new Error(`FORCE_TURN_RELAY must be "true" or "false", got "${value}"`);
+}
 
 /** Plays the other person's audio. React Native plays it by itself, so it can be left out there. */
 export interface RemoteAudioOutput {

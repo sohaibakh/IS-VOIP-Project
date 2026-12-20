@@ -7,6 +7,7 @@ import type {
   GenerateId,
   GetUserMedia,
   IceServerConfig,
+  IceTransportPolicy,
   MediaStreamLike,
   PeerConnectionLike,
   RemoteAudioOutput
@@ -44,6 +45,8 @@ export interface CallManagerDeps {
   createPeerConnection: CreatePeerConnection;
   generateId: GenerateId;
   remoteAudio?: RemoteAudioOutput;
+  /** "relay" forces every call through TURN (dev testing of coturn). Default: "all". */
+  iceTransportPolicy?: IceTransportPolicy;
 }
 
 export type StateChangeListener = (state: CallState, context: CallContext | null) => void;
@@ -56,6 +59,7 @@ export class CallManager {
   private createPeerConnectionFn: CreatePeerConnection;
   private generateId: GenerateId;
   private remoteAudio?: RemoteAudioOutput;
+  private iceTransportPolicy: IceTransportPolicy;
 
   private state: CallState = "idle";
   private context: CallContext | null = null;
@@ -76,6 +80,7 @@ export class CallManager {
     this.createPeerConnectionFn = options.createPeerConnection;
     this.generateId = options.generateId;
     this.remoteAudio = options.remoteAudio;
+    this.iceTransportPolicy = options.iceTransportPolicy ?? "all";
     this.setupSignalingListeners();
   }
 
@@ -390,7 +395,9 @@ export class CallManager {
   // --- PEER CONNECTION SETUP ---
   private setupPeerConnection(callId: string): PeerConnectionLike {
     const pc = this.createPeerConnectionFn({
-      iceServers: this.iceServers
+      iceServers: this.iceServers,
+      // Only passed when forcing relay, so normal calls use the platform default
+      ...(this.iceTransportPolicy === "relay" ? { iceTransportPolicy: "relay" as const } : {})
     });
     this.pc = pc;
 
