@@ -2,6 +2,7 @@ import "./style.css";
 import { createCallManager, createSignalingClient, createVerifiedKeyStore } from "@securecall/client-core";
 import { api } from "./api.js";
 import * as platform from "./platform.js";
+import { playSound, unlockSounds } from "./sounds.js";
 import { renderAuthView } from "./ui/auth.js";
 import { renderContactsView, type ContactsView } from "./ui/contacts.js";
 import { openCallView, type CallView } from "./ui/call-view.js";
@@ -132,6 +133,7 @@ function updateAppView() {
 
 // Subscribe to Call Manager events
 callManager.onStateChange((state, context) => {
+  playSound(state === "ringing" ? "ringtone" : state === "calling" ? "ringback" : null);
   // Stays on the contacts page after the call screen closes
   if (state === "ended" && context?.securityBlocked && context.endedReason) {
     contactsView?.showNotice(context.endedReason, true);
@@ -157,6 +159,8 @@ callManager.onStatusMessage((text, isError) => {
 if (api.isAuthenticated()) {
   connectSession();
 }
+
+unlockSounds();
 
 // Initial render
 updateAppView();

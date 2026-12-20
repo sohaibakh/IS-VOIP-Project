@@ -1,4 +1,5 @@
 import type { CallManager } from "@securecall/client-core";
+import { playSound } from "../sounds.js";
 import { closeLayer, find, icons, openLayer } from "./dom.js";
 
 export function openIncomingOverlay(callManager: CallManager): () => void {
@@ -34,6 +35,7 @@ export function openIncomingOverlay(callManager: CallManager): () => void {
   const accept = find<HTMLButtonElement>(layer, "#btn-accept-call");
   accept.addEventListener("click", () => {
     accept.disabled = true; // the microphone prompt can take a while
+    playSound(null);
     void callManager.acceptCall();
   });
   find(layer, "#btn-reject-call").addEventListener("click", () => callManager.rejectCall("declined"));

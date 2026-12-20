@@ -29,7 +29,10 @@ class CallServiceModule : Module() {
     Events(CALL_ACTION_EVENT)
 
     OnCreate { instance = WeakReference(this@CallServiceModule) }
-    OnDestroy { if (instance?.get() === this@CallServiceModule) instance = null }
+    OnDestroy {
+      CallSounds.stop()
+      if (instance?.get() === this@CallServiceModule) instance = null
+    }
     OnStartObserving(CALL_ACTION_EVENT) { observing = true }
     OnStopObserving(CALL_ACTION_EVENT) { observing = false }
 
@@ -54,6 +57,12 @@ class CallServiceModule : Module() {
     }
 
     Function("setSpeakerOn") { on: Boolean -> setSpeaker(on) }
+
+    Function("startRinging") { CallSounds.startRinging(context) }
+
+    Function("startRingback") { CallSounds.startRingback() }
+
+    Function("stopSounds") { CallSounds.stop() }
 
     Function("showIncomingCall") { callId: String, callerName: String ->
       IncomingCallNotification.show(context, callId, callerName)

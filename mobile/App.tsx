@@ -89,6 +89,10 @@ export default function App() {
           } else if (AppState.currentState !== "active") {
             // App in the background: the in-app screen is invisible, so ring with the notification
             showIncomingCallNotification(context.peerUsername ?? "Someone", context.callId);
+          } else {
+            // The in-app screen takes over from a push notification that may still be ringing
+            dismissIncomingCallNotification(context.callId);
+            CallService.startRinging();
           }
         } else if (ringingCallId.current) {
           dismissIncomingCallNotification(ringingCallId.current);
@@ -105,6 +109,8 @@ export default function App() {
           CallService.stop();
           serviceRunning.current = false;
         }
+        if (state === "calling") CallService.startRingback();
+        else if (state !== "ringing") CallService.stopSounds();
       }),
       calls.onStatusMessage((text, isError = false) => {
         setStatus({ text, isError });
@@ -121,6 +127,7 @@ export default function App() {
     return () => {
       unsubscribers.forEach((unsubscribe) => unsubscribe());
       actionSubscription.remove();
+      CallService.stopSounds();
     };
   }, [clients]);
 
@@ -156,6 +163,7 @@ export default function App() {
   }
 
   function acceptCall() {
+    CallService.stopSounds(); // the microphone prompt can take a while
     if (clients) withMicrophone(() => clients.calls.acceptCall(), () => clients.calls.rejectCall());
   }
 

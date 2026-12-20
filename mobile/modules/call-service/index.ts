@@ -13,6 +13,11 @@ interface CallServiceModule {
   start(title: string, text: string): void;
   stop(): void;
   setSpeakerOn(on: boolean): void;
+  /** The phone's ringtone and vibration for an incoming call, while the app is open. Repeats until stopSounds. */
+  startRinging(): void;
+  /** The tone the caller hears while the other side rings. Call after start(). Repeats until stopSounds. */
+  startRingback(): void;
+  stopSounds(): void;
   /** Ringing CallStyle notification with Accept/Decline; rings until cancelled or 45 s pass. */
   showIncomingCall(callId: string, callerName: string): void;
   /** Stops ringing; with a callId only if that call is the one ringing. */
