@@ -53,7 +53,7 @@ function SafetyCode({ code, unavailable }: { code?: string; unavailable?: boolea
     return (
       <View style={styles.safety}>
         <Text style={type.label}>Safety code</Text>
-        <Text style={styles.safetyDigits} accessibilityLabel={`Safety code ${code.split("").join(" ")}`}>
+        <Text style={styles.safetyDigits} numberOfLines={1} adjustsFontSizeToFit accessibilityLabel={`Safety code ${code.split("").join(" ")}`}>
           {code}
         </Text>
         <Text style={[type.caption, styles.center]}>Read this code aloud. If it doesn't match, hang up.</Text>

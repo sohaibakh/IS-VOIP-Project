@@ -353,7 +353,7 @@ body {
 
 .safety-code {
   margin: 0 auto 24px;
-  max-width: 420px;
+  max-width: 480px;
   padding: 16px;
   border: 1px solid var(--border-color);
   border-radius: var(--radius-md);
@@ -371,10 +371,10 @@ body {
 
 .safety-code-digits {
   font-family: monospace;
-  font-size: 30px;
+  font-size: clamp(18px, 5vw, 28px);
   font-weight: 700;
-  letter-spacing: 0.12em;
-  word-spacing: 0.4em;
+  letter-spacing: 0.06em;
+  word-spacing: 0.2em;
   color: var(--text-primary);
 }
 
