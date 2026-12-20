@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { CallContext, CallManager, CallState } from "@securecall/client-core";
 import CallService from "../../modules/call-service";
 import { colors, radius, spacing, type } from "../theme";
@@ -33,7 +33,14 @@ export function CallScreen({ calls, state, context, status }: Props) {
         <Avatar name={name} size={120} />
         <Text style={type.title}>{name}</Text>
         <Text style={[type.body, { color: state === "ended" ? colors.danger : colors.textMuted }]}>{label}</Text>
-        {state === "in-call" && <SafetyCode code={context?.safetyCode} unavailable={context?.safetyCodeUnavailable} />}
+        {state === "in-call" && (
+          <SafetyCode
+            code={context?.safetyCode}
+            unavailable={context?.safetyCodeUnavailable}
+            verified={context?.peerVerified}
+            onCodesMatch={() => calls.markPeerVerified()}
+          />
+        )}
       </View>
 
       <View style={styles.controls}>
@@ -47,8 +54,22 @@ export function CallScreen({ calls, state, context, status }: Props) {
   );
 }
 
-/** Never says "verified": only the two people can confirm the codes match. */
-function SafetyCode({ code, unavailable }: { code?: string; unavailable?: boolean }) {
+/**
+ * "Verified" appears only after the user said the codes matched (now, or in an earlier call
+ * with the same key). The app never decides it alone.
+ */
+function SafetyCode(props: { code?: string; unavailable?: boolean; verified?: boolean; onCodesMatch: () => Promise<boolean> }) {
+  const { code, unavailable, verified } = props;
+  const [saving, setSaving] = useState(false);
+  const [failed, setFailed] = useState(false);
+
+  async function codesMatch() {
+    setSaving(true);
+    const saved = await props.onCodesMatch();
+    setSaving(false);
+    setFailed(!saved);
+  }
+
   if (code) {
     return (
       <View style={styles.safety}>
@@ -56,7 +77,25 @@ function SafetyCode({ code, unavailable }: { code?: string; unavailable?: boolea
         <Text style={styles.safetyDigits} numberOfLines={1} adjustsFontSizeToFit accessibilityLabel={`Safety code ${code.split("").join(" ")}`}>
           {code}
         </Text>
-        <Text style={[type.caption, styles.center]}>Read this code aloud. If it doesn't match, hang up.</Text>
+        {verified ? (
+          <Text style={[type.caption, styles.center, { color: colors.accent, fontWeight: "600" }]}>
+            ✓ Verified by you: same key as when you compared codes.
+          </Text>
+        ) : (
+          <>
+            <Text style={[type.caption, styles.center]}>Read this code aloud. If it doesn't match, hang up.</Text>
+            <Pressable
+              accessibilityRole="button"
+              disabled={saving}
+              onPress={codesMatch}
+              style={({ pressed }) => [styles.verifyButton, { opacity: saving ? 0.5 : pressed ? 0.8 : 1 }]}
+            >
+              <Text style={[type.caption, { color: colors.text, fontWeight: "600" }]}>
+                {failed ? "Could not save. Try again" : "Codes match: remember this key"}
+              </Text>
+            </Pressable>
+          </>
+        )}
       </View>
     );
   }
@@ -100,5 +139,13 @@ const styles = StyleSheet.create({
     alignSelf: "stretch"
   },
   safetyDigits: { fontSize: 26, fontWeight: "700", color: colors.text, letterSpacing: 2, fontVariant: ["tabular-nums"] },
-  center: { textAlign: "center" }
+  center: { textAlign: "center" },
+  verifyButton: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.lg,
+    borderRadius: radius.pill,
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.surfaceRaised
+  }
 });

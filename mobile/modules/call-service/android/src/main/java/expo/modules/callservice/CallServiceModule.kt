@@ -9,7 +9,7 @@ import androidx.core.content.ContextCompat
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
-/** Active-call plumbing for Android: foreground service, voice-call audio mode, speakerphone. */
+/** Active-call plumbing for Android: foreground service, voice-call audio mode, speakerphone, DTLS certificate. */
 class CallServiceModule : Module() {
   private val context: Context
     get() = requireNotNull(appContext.reactContext)
@@ -36,6 +36,15 @@ class CallServiceModule : Module() {
     }
 
     Function("setSpeakerOn") { on: Boolean -> setSpeaker(on) }
+
+    // Runs off the main thread. Needs react-native-webrtc loaded (import it in JS first).
+    AsyncFunction("loadCertificate") { saved: String? ->
+      try {
+        DtlsCertificates.load(saved)
+      } catch (e: LinkageError) {
+        throw IllegalStateException("WebRTC native library is not loaded yet", e)
+      }
+    }
   }
 
   private fun setSpeaker(on: Boolean) {

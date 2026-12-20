@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { FlatList, Pressable, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
+import { Alert, FlatList, Pressable, RefreshControl, Share, StyleSheet, Text, View } from "react-native";
 import { Ionicons } from "@expo/vector-icons";
 import type { Contact } from "@securecall/shared";
 import type { ConnectionState } from "@securecall/client-core";
@@ -14,7 +14,8 @@ interface Props {
 }
 
 export function ContactsScreen({ clients, onCall, onLogout }: Props) {
-  const { api, signaling } = clients;
+  const { api, signaling, verifiedKeys } = clients;
+  const [verified, setVerified] = useState<Set<string>>(new Set());
   const [contacts, setContacts] = useState<Contact[]>([]);
   const [refreshing, setRefreshing] = useState(false);
   const [connection, setConnection] = useState<ConnectionState>(signaling.getState());
@@ -25,7 +26,9 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
-      setContacts(await api.getContacts());
+      const list = await api.getContacts();
+      setContacts(list);
+      setVerified(await loadVerified(list.map((c) => c.userId)));
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not load contacts");
@@ -33,6 +36,42 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
       setRefreshing(false);
     }
   }, [api]);
+
+  async function loadVerified(userIds: string[]): Promise<Set<string>> {
+    const result = new Set<string>();
+    await Promise.all(
+      userIds.map(async (id) => {
+        try {
+          if ((await verifiedKeys.get(id)).length > 0) result.add(id);
+        } catch {
+          // Unreadable: shown as not verified
+        }
+      })
+    );
+    return result;
+  }
+
+  function resetKey(contact: Contact) {
+    Alert.alert(
+      `Reset ${contact.username}'s key?`,
+      `Do this only if ${contact.username} reinstalled the app or uses a new device. Compare safety codes again on your next call.`,
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Reset",
+          style: "destructive",
+          onPress: async () => {
+            try {
+              await verifiedKeys.remove(contact.userId);
+              setVerified((set) => new Set([...set].filter((id) => id !== contact.userId)));
+            } catch {
+              setError("Could not reset the verification");
+            }
+          }
+        }
+      ]
+    );
+  }
 
   useEffect(() => {
     refresh();
@@ -111,7 +150,13 @@ export function ContactsScreen({ clients, onCall, onLogout }: Props) {
         renderItem={({ item }) => (
           <View style={styles.row}>
             <Avatar name={item.username} />
-            <Text style={[type.body, { flex: 1 }]}>{item.username}</Text>
+            <View style={{ flex: 1, gap: 2 }}>
+              <Text style={type.body}>{item.username}</Text>
+              {verified.has(item.userId) && <Text style={[type.caption, { color: colors.accent }]}>✓ Verified</Text>}
+            </View>
+            {verified.has(item.userId) && (
+              <IconButton icon="key-outline" label={`Reset ${item.username}'s key`} onPress={() => resetKey(item)} />
+            )}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={`Call ${item.username}`}

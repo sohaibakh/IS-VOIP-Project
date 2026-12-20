@@ -52,6 +52,9 @@ export default function App() {
     const unsubscribers = [
       calls.onStateChange((state, context) => {
         setCall({ state, context });
+        if (state === "ended" && context?.securityBlocked) {
+          Alert.alert("Call blocked", context.endedReason ?? "The contact's security key changed.");
+        }
         if (state === "idle") setStatus("");
         // Foreground service runs exactly while a call is active (needed on Android to keep the mic in background)
         const active = ACTIVE_STATES.includes(state);
