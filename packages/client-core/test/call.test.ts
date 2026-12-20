@@ -201,6 +201,7 @@ describe("CallManager (WebRTC & Call State Machine)", () => {
       generateId: () => crypto.randomUUID(),
       getUserMedia: vi.fn().mockResolvedValue(mockStream as any),
       createPeerConnection: (config) => new MockRTCPeerConnection(config) as any,
+      sha256,
       iceTransportPolicy: "relay"
     });
     callManager.destroy();
