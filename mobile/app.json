@@ -25,6 +25,9 @@
       "blockedPermissions": ["android.permission.CAMERA"],
       "predictiveBackGestureEnabled": false
     },
-    "plugins": ["./plugins/with-dev-cleartext"]
+    "plugins": ["./plugins/with-dev-cleartext"],
+    "experiments": {
+      "tsconfigPaths": false
+    }
   }
 }
