@@ -176,9 +176,6 @@ export default function App() {
             <ContactsScreen clients={clients} covered={ringing || inCall} callError={callError} onCall={placeCall} onLogout={logout} />
           )}
 
-          <WipeLayer open={inCall}>
-            {clients && <CallScreen key={call.context?.callId} calls={clients.calls} state={call.state} context={call.context} status={status} />}
-          </WipeLayer>
           <SheetLayer open={ringing}>
             <IncomingCallScreen
               callerName={call.context?.peerUsername ?? "Unknown"}
@@ -186,6 +183,9 @@ export default function App() {
               onDecline={() => clients?.calls.rejectCall()}
             />
           </SheetLayer>
+          <WipeLayer open={inCall}>
+            {clients && <CallScreen key={call.context?.callId} calls={clients.calls} state={call.state} context={call.context} status={status} />}
+          </WipeLayer>
         </View>
       </ReducedMotionProvider>
     </SafeAreaProvider>

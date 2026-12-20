@@ -31,7 +31,7 @@ export function IncomingCallScreen({ callerName, onAccept, onDecline }: Props) {
 }
 
 const styles = StyleSheet.create({
-  sheet: { marginHorizontal: gutter, padding: spacing.xl, gap: spacing.xxl, backgroundColor: colors.ink, elevation: 24 },
+  sheet: { marginHorizontal: gutter, padding: spacing.xl, gap: spacing.xxl, backgroundColor: colors.ink, boxShadow: "0 24px 60px rgba(13,13,13,0.35)" },
   caller: { flexDirection: "row", alignItems: "center", gap: spacing.lg },
   name: { flex: 1, gap: spacing.xs },
   actions: { flexDirection: "row", gap: spacing.md },
