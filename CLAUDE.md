@@ -13,6 +13,7 @@ Phase 2 scope:
 1. `packages/client-core`: client logic shared by web and mobile (no platform APIs)
 2. `mobile/`: Android app (Expo development build + react-native-webrtc) with 1-to-1 calls phone↔web and phone↔phone on one local network, using client-core
 3. Android foreground service while a call is active
+4. Safety code (agreed by the team): during a call, web and mobile show a 20-digit code derived from both sides' DTLS fingerprints (SHA-256, injected into client-core). Users read it aloud to detect a man-in-the-middle on the signaling server. Client-only: no server, `packages/shared` or protocol changes, and the code is never sent over signaling. See `docs/threat-model.md` §3.3
 
 ## Decided stack
 
