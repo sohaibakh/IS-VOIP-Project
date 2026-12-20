@@ -21,7 +21,8 @@ import java.util.UUID
  * The field is kept in release builds by proguard-rules.pro.
  */
 object DtlsCertificates {
-  private const val LIFETIME_SECONDS = 365L * 24 * 60 * 60
+  /** WebRTC's native code takes milliseconds here, although the Java API reads like seconds. */
+  private const val LIFETIME_MS = 365L * 24 * 60 * 60 * 1000
   private const val RENEW_BEFORE_MS = 7L * 24 * 60 * 60 * 1000
 
   /**
@@ -53,7 +54,7 @@ object DtlsCertificates {
   }
 
   private fun generate(): Pair<RtcCertificatePem, X509Certificate> {
-    val pem = RtcCertificatePem.generateCertificate(PeerConnection.KeyType.ECDSA, LIFETIME_SECONDS)
+    val pem = RtcCertificatePem.generateCertificate(PeerConnection.KeyType.ECDSA, LIFETIME_MS)
     return pem to x509(pem)
   }
 
