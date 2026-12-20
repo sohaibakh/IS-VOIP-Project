@@ -1,9 +1,14 @@
 import { api, ApiError } from "../api.js";
 import type { Contact } from "@securecall/shared";
+import type { VerifiedKeyStore } from "@securecall/client-core";
 
 export interface ContactsViewOptions {
   onCallContact: (userId: string, username: string) => void;
   onLogout: () => void;
+  verifiedKeys?: VerifiedKeyStore;
+  /** Why the last call was blocked, if it was. */
+  securityNotice?: string;
+  onDismissSecurityNotice?: () => void;
 }
 
 export function renderContactsView(container: HTMLElement, options: ContactsViewOptions): void {
@@ -12,6 +17,24 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
   let errorMessage = "";
   let successMessage = "";
   let generatedInviteCode = "";
+  let verified = new Set<string>();
+  let securityNotice = options.securityNotice ?? "";
+
+  async function loadVerified() {
+    const store = options.verifiedKeys;
+    if (!store) return;
+    const next = new Set<string>();
+    await Promise.all(
+      contacts.map(async (c) => {
+        try {
+          if ((await store.get(c.userId)).length > 0) next.add(c.userId);
+        } catch {
+          // Unreadable: shown as not verified
+        }
+      })
+    );
+    verified = next;
+  }
 
   async function loadContacts() {
     isLoading = true;
@@ -20,6 +43,7 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
 
     try {
       contacts = await api.getContacts();
+      await loadVerified();
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         errorMessage = err.message;
@@ -47,6 +71,14 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
         </div>
       </header>
 
+      ${
+        securityNotice
+          ? `<div class="alert alert-error security-notice" id="security-notice">
+               <div>${escapeHtml(securityNotice)}</div>
+               <button type="button" class="btn btn-secondary btn-sm" id="btn-dismiss-notice">Dismiss</button>
+             </div>`
+          : ""
+      }
       ${errorMessage ? `<div class="alert alert-error">${errorMessage}</div>` : ""}
       ${successMessage ? `<div class="alert alert-success">${successMessage}</div>` : ""}
 
@@ -103,10 +135,18 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
                   <div class="contact-info">
                     <div class="contact-avatar">${c.username.charAt(0).toUpperCase()}</div>
                     <span class="contact-name">@${c.username}</span>
+                    ${verified.has(c.userId) ? `<span class="verified-badge" title="You compared safety codes with this contact">✓ Verified</span>` : ""}
                   </div>
+                  <div class="contact-actions">
+                  ${
+                    verified.has(c.userId)
+                      ? `<button type="button" class="btn btn-secondary btn-sm btn-reset-key" data-user-id="${c.userId}" data-username="${c.username}" title="Use after the contact reinstalled the app or got a new device">Reset key</button>`
+                      : ""
+                  }
                   <button type="button" class="btn btn-success btn-sm btn-call" data-user-id="${c.userId}" data-username="${c.username}">
                     📞 Voice Call
                   </button>
+                  </div>
                 </div>
               `
                 )
@@ -183,6 +223,29 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
       }
     });
 
+    container.querySelector("#btn-dismiss-notice")?.addEventListener("click", () => {
+      securityNotice = "";
+      options.onDismissSecurityNotice?.();
+      render();
+    });
+
+    container.querySelectorAll(".btn-reset-key").forEach((btn) => {
+      btn.addEventListener("click", async () => {
+        const userId = btn.getAttribute("data-user-id");
+        const username = btn.getAttribute("data-username");
+        if (!userId || !options.verifiedKeys) return;
+        try {
+          await options.verifiedKeys.remove(userId);
+          verified.delete(userId);
+          successMessage = `Verification reset for @${username}. Compare safety codes on your next call.`;
+          errorMessage = "";
+        } catch {
+          errorMessage = "Could not reset the verification";
+        }
+        render();
+      });
+    });
+
     const callButtons = container.querySelectorAll(".btn-call");
     callButtons.forEach((btn) => {
       btn.addEventListener("click", () => {
@@ -196,4 +259,8 @@ export function renderContactsView(container: HTMLElement, options: ContactsView
   }
 
   loadContacts();
+}
+
+function escapeHtml(text: string): string {
+  return text.replace(/[&<>"']/g, (ch) => `&#${ch.charCodeAt(0)};`);
 }

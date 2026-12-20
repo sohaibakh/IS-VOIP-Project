@@ -1,5 +1,12 @@
 // Browser implementations of what @securecall/client-core needs injected.
-import type { CreatePeerConnection, GetUserMedia, IceServerConfig, RemoteAudioOutput, SessionStorageLike } from "@securecall/client-core";
+import type {
+  AsyncStorageLike,
+  CreatePeerConnection,
+  GetUserMedia,
+  IceServerConfig,
+  RemoteAudioOutput,
+  SessionStorageLike
+} from "@securecall/client-core";
 
 function getSessionStorage(): Storage | null {
   try {
@@ -20,6 +27,13 @@ export const sessionStorageAdapter: SessionStorageLike = {
   getItem: (key) => getSessionStorage()?.getItem(key) ?? null,
   setItem: (key, value) => getSessionStorage()?.setItem(key, value),
   removeItem: (key) => getSessionStorage()?.removeItem(key)
+};
+
+/** Kept across visits (unlike the session), for the contacts the user verified. Errors become rejections. */
+export const persistentStorage: AsyncStorageLike = {
+  getItem: async (key) => localStorage.getItem(key),
+  setItem: async (key, value) => localStorage.setItem(key, value),
+  removeItem: async (key) => localStorage.removeItem(key)
 };
 
 export const generateId = (): string => crypto.randomUUID();
@@ -74,7 +88,7 @@ export function createGetUserMedia(): GetUserMedia {
 
 export const createPeerConnection: CreatePeerConnection = (config) => {
   if (typeof RTCPeerConnection !== "undefined") {
-    return new RTCPeerConnection(config);
+    return new RTCPeerConnection(config as RTCConfiguration);
   }
   throw new Error("RTCPeerConnection is not available");
 };
@@ -92,4 +106,70 @@ export function createAudioOutput(element: HTMLAudioElement): RemoteAudioOutput 
       element.srcObject = null;
     }
   };
+}
+
+// ---------- Long-lived DTLS certificate ----------
+// One certificate per logged-in user in this browser, kept in IndexedDB (browsers can store
+// RTCCertificate objects there; the private key can't be read out of them by JavaScript).
+// It keeps this device's key, and so the safety code, the same from call to call.
+
+const CERT_DB = "securecall";
+const CERT_STORE = "dtls-certificates";
+const DAY_MS = 24 * 60 * 60 * 1000;
+const CERT_LIFETIME_MS = 365 * DAY_MS;
+const CERT_RENEW_BEFORE_MS = 7 * DAY_MS;
+
+const certificateCache = new Map<string, Promise<RTCCertificate>>();
+
+function idbRequest<T>(request: IDBRequest<T>): Promise<T> {
+  return new Promise((resolve, reject) => {
+    request.onsuccess = () => resolve(request.result);
+    request.onerror = () => reject(request.error);
+  });
+}
+
+function openCertificateDb(): Promise<IDBDatabase> {
+  const request = indexedDB.open(CERT_DB, 1);
+  request.onupgradeneeded = () => request.result.createObjectStore(CERT_STORE);
+  return idbRequest(request);
+}
+
+async function loadOrCreateCertificate(userId: string): Promise<RTCCertificate> {
+  let db: IDBDatabase | null = null;
+  try {
+    db = await openCertificateDb();
+    const saved: unknown = await idbRequest(db.transaction(CERT_STORE).objectStore(CERT_STORE).get(userId));
+    if (saved instanceof RTCCertificate && saved.expires > Date.now() + CERT_RENEW_BEFORE_MS) {
+      return saved;
+    }
+  } catch {
+    // No IndexedDB (e.g. some private modes): the key lasts for this page only
+  }
+
+  const certificate = await RTCPeerConnection.generateCertificate({
+    name: "ECDSA",
+    namedCurve: "P-256",
+    expires: CERT_LIFETIME_MS
+  } as EcKeyGenParams);
+
+  if (db) {
+    try {
+      await idbRequest(db.transaction(CERT_STORE, "readwrite").objectStore(CERT_STORE).put(certificate, userId));
+    } catch {
+      // Not saved: a new key next time
+    }
+  }
+  return certificate;
+}
+
+/** This browser's certificate for the user; made on first use. */
+export function loadCertificates(userId: string | null | undefined): Promise<RTCCertificate[]> {
+  if (!userId) return Promise.reject(new Error("Not logged in"));
+  let certificate = certificateCache.get(userId);
+  if (!certificate) {
+    certificate = loadOrCreateCertificate(userId);
+    certificateCache.set(userId, certificate);
+    certificate.catch(() => certificateCache.delete(userId));
+  }
+  return certificate.then((c) => [c]);
 }

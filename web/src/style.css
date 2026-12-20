@@ -384,6 +384,38 @@ body {
   color: var(--text-secondary);
 }
 
+.safety-code .btn {
+  margin-top: 12px;
+}
+
+.safety-code-verified {
+  margin-top: 8px;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--accent-green);
+}
+
+.verified-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent-green);
+  border: 1px solid var(--accent-green);
+  border-radius: 999px;
+  padding: 2px 8px;
+}
+
+.contact-actions {
+  display: flex;
+  gap: 8px;
+}
+
+.security-notice {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
 .safety-code-unavailable {
   color: var(--accent-red);
   font-size: 14px;

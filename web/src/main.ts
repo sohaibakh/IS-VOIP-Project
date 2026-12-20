@@ -1,5 +1,5 @@
 import "./style.css";
-import { createCallManager, createSignalingClient } from "@securecall/client-core";
+import { createCallManager, createSignalingClient, createVerifiedKeyStore } from "@securecall/client-core";
 import { api } from "./api.js";
 import * as platform from "./platform.js";
 import { renderAuthView } from "./ui/auth.js";
@@ -19,6 +19,9 @@ const signaling = createSignalingClient({
   getToken: () => api.getToken()
 });
 
+// Contacts this user verified by comparing the safety code (this browser only)
+const verifiedKeys = createVerifiedKeyStore(platform.persistentStorage, () => api.getCurrentUser()?.userId);
+
 // Initialize WebRTC Call Manager
 const callManager = createCallManager({
   signaling,
@@ -27,6 +30,8 @@ const callManager = createCallManager({
   createPeerConnection: platform.createPeerConnection,
   generateId: platform.generateId,
   sha256: platform.sha256,
+  verifiedKeys,
+  getCertificates: () => platform.loadCertificates(api.getCurrentUser()?.userId),
   remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
 });
 
@@ -43,6 +48,8 @@ let currentCleanups: (() => void)[] = [];
 let incomingOverlayCleanup: (() => void) | null = null;
 let currentStatusText = "";
 let currentStatusIsError = false;
+/** Shown on the contacts screen after a call was blocked for a changed key, until dismissed. */
+let securityNotice = "";
 
 function clearCurrentView() {
   for (const cleanup of currentCleanups) {
@@ -94,9 +101,15 @@ function updateAppView() {
     if (!appContainer.querySelector(".contacts-header")) {
       clearCurrentView();
       renderContactsView(appContainer, {
+        verifiedKeys,
+        securityNotice,
+        onDismissSecurityNotice: () => {
+          securityNotice = "";
+        },
         onCallContact: (userId, username) => {
           currentStatusText = "";
           currentStatusIsError = false;
+          securityNotice = "";
           callManager.startCall(userId, username);
         },
         onLogout: () => {
@@ -111,7 +124,10 @@ function updateAppView() {
 }
 
 // Subscribe to Call Manager events
-callManager.onStateChange((state) => {
+callManager.onStateChange((state, context) => {
+  if (state === "ended" && context?.securityBlocked && context.endedReason) {
+    securityNotice = context.endedReason;
+  }
   if (state === "idle") {
     currentStatusText = "";
     currentStatusIsError = false;
