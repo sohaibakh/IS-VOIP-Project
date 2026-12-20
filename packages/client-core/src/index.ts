@@ -22,3 +22,6 @@ export type * from "./platform.js";
 
 export { computeSafetyCode, fingerprintBlock } from "./safety-code.js";
 export type { Sha256 } from "./safety-code.js";
+
+export { createVerifiedKeyStore } from "./verified-keys.js";
+export type { VerifiedKeyStore } from "./verified-keys.js";

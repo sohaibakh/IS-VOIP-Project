@@ -3,6 +3,7 @@ import {
 } from "@securecall/shared";
 import type { SignalingClient } from "./signaling.js";
 import { computeSafetyCode, fingerprintBlock, type Sha256 } from "./safety-code.js";
+import type { VerifiedKeyStore } from "./verified-keys.js";
 import type {
   CreatePeerConnection,
   GenerateId,
@@ -26,6 +27,10 @@ export interface CallContext {
   safetyCode?: string;
   /** True if the code could not be calculated: this call can't be verified. */
   safetyCodeUnavailable?: boolean;
+  /** True if the contact's key is one this user verified earlier (or just marked as verified). */
+  peerVerified?: boolean;
+  /** True if the call was ended because the contact's key differs from the verified one. */
+  securityBlocked?: boolean;
 }
 
 /** The part of the signaling client a call needs. */
@@ -51,6 +56,17 @@ export interface CallManagerDeps {
   remoteAudio?: RemoteAudioOutput;
   /** SHA-256 of the UTF-8 text as lowercase hex, e.g. with crypto.subtle or expo-crypto. Used for the safety code. */
   sha256: Sha256;
+  /**
+   * Keys the user verified. With it, a call whose contact key differs from a verified one
+   * is blocked before the encrypted connection starts. Without it, nothing is blocked.
+   */
+  verifiedKeys?: VerifiedKeyStore;
+  /**
+   * This device's long-lived DTLS certificate(s), passed to the peer connection so the
+   * device's key, and so the safety code, stays the same from call to call.
+   * Without it (or if it fails), WebRTC makes a new key for every call.
+   */
+  getCertificates?: () => Promise<unknown[]>;
 }
 
 export type StateChangeListener = (state: CallState, context: CallContext | null) => void;
@@ -64,6 +80,8 @@ export class CallManager {
   private generateId: GenerateId;
   private remoteAudio?: RemoteAudioOutput;
   private sha256: Sha256;
+  private verifiedKeys?: VerifiedKeyStore;
+  private getCertificatesFn?: () => Promise<unknown[]>;
 
   private state: CallState = "idle";
   private context: CallContext | null = null;
@@ -79,6 +97,9 @@ export class CallManager {
   private localSdp: string | null = null;
   private remoteSdp: string | null = null;
   private remoteFingerprints: string | null = null;
+  /** Verified keys of the current contact: null = no store or unreadable. */
+  private verifiedLookup: Promise<string[] | null> | null = null;
+  private certificates: unknown[] | undefined;
 
   private stateListeners = new Set<StateChangeListener>();
   private statusListeners = new Set<StatusMessageListener>();
@@ -92,6 +113,8 @@ export class CallManager {
     this.generateId = options.generateId;
     this.remoteAudio = options.remoteAudio;
     this.sha256 = options.sha256;
+    this.verifiedKeys = options.verifiedKeys;
+    this.getCertificatesFn = options.getCertificates;
     this.setupSignalingListeners();
   }
 
@@ -211,6 +234,8 @@ export class CallManager {
       throw new Error(`Cannot start call in state: ${this.state}`);
     }
 
+    const certificates = this.loadCertificates();
+
     // 1. Acquire microphone
     try {
       this.localStream = await this.getUserMediaFn({ audio: true, video: false });
@@ -230,6 +255,8 @@ export class CallManager {
       return;
     }
 
+    this.certificates = await certificates;
+
     const callId = this.generateId();
     this.context = null;
     this.setState("calling", {
@@ -238,6 +265,7 @@ export class CallManager {
       peerUsername: calleeUsername,
       isCaller: true
     });
+    this.verifiedLookup = this.lookupVerifiedKeys(calleeId);
 
     this.emitStatus(`Calling ${calleeUsername || "contact"}...`);
 
@@ -267,6 +295,7 @@ export class CallManager {
       peerUsername: callerUsername,
       isCaller: false
     });
+    this.verifiedLookup = this.lookupVerifiedKeys(callerId);
 
     this.emitStatus(`Incoming call from ${callerUsername}...`);
   }
@@ -277,6 +306,7 @@ export class CallManager {
     }
 
     const { callId } = this.context;
+    const certificates = this.loadCertificates();
 
     // Acquire microphone
     try {
@@ -294,6 +324,20 @@ export class CallManager {
 
       this.emitStatus(message, true);
       this.rejectCall("declined");
+      return;
+    }
+
+    this.certificates = await certificates;
+    if (this.state !== "ringing" || this.context?.callId !== callId) {
+      // The call ended while we waited: release the microphone we just opened
+      for (const track of this.localStream?.getTracks() ?? []) {
+        try {
+          track.stop();
+        } catch {
+          // Ignore track stop error
+        }
+      }
+      this.localStream = null;
       return;
     }
 
@@ -349,7 +393,11 @@ export class CallManager {
     }
 
     const pc = this.pc!;
-    if (!this.acceptRemoteFingerprints(sdp)) return;
+    if (this.verifiedLookup) {
+      const verified = await this.verifiedLookup;
+      if (this.pc !== pc) return; // Ended while waiting
+      if (!this.acceptRemoteFingerprints(sdp, verified)) return;
+    } else if (!this.acceptRemoteFingerprints(sdp, null)) return;
     try {
       await pc.setRemoteDescription({ type: "offer", sdp });
       if (this.pc !== pc) return;
@@ -375,7 +423,11 @@ export class CallManager {
     }
 
     const pc = this.pc;
-    if (!this.acceptRemoteFingerprints(sdp)) return;
+    if (this.verifiedLookup) {
+      const verified = await this.verifiedLookup;
+      if (this.pc !== pc) return; // Ended while waiting
+      if (!this.acceptRemoteFingerprints(sdp, verified)) return;
+    } else if (!this.acceptRemoteFingerprints(sdp, null)) return;
     try {
       await pc.setRemoteDescription({ type: "answer", sdp });
       if (this.pc !== pc) return;
@@ -389,25 +441,46 @@ export class CallManager {
 
   // --- SAFETY CODE ---
   /**
-   * After the first remote description, a later offer or answer must carry the same
-   * fingerprints. Otherwise the server could swap keys after the users compared codes,
-   * so the call is ended instead of applying it.
+   * Checks the contact's key before WebRTC may use it:
+   * - first remote description: if the user verified this contact before and this key is
+   *   not one of the verified ones, the call is blocked, so no encrypted connection to an
+   *   unknown key is ever made;
+   * - later offers/answers must carry the same key, so the server can't swap keys after
+   *   the users compared codes.
+   * The key is pinned synchronously here, so two descriptions arriving together can't both pass.
    */
-  private acceptRemoteFingerprints(sdp: string): boolean {
+  private acceptRemoteFingerprints(sdp: string, verified: string[] | null): boolean {
     let block = "";
     try {
       block = fingerprintBlock(sdp);
     } catch {
       // Malformed: no usable fingerprint
     }
-    // Pinned before setRemoteDescription, so two descriptions arriving together can't both pass
+
     if (this.remoteFingerprints === null) {
       this.remoteFingerprints = block;
+      if (verified && verified.length > 0) {
+        if (!block || !verified.includes(block)) {
+          const name = this.context?.peerUsername || "This contact";
+          this.blockCall(
+            `Call blocked: ${name}'s security key is not the one you verified. This could be an attack. ` +
+              `If ${name} reinstalled the app or uses a new device, reset the verification in Contacts and compare codes again.`
+          );
+          return false;
+        }
+        this.setState(this.state, { peerVerified: true });
+      } else if (this.verifiedKeys) {
+        this.setState(this.state, { peerVerified: false });
+      }
       return true;
     }
-    if (block === this.remoteFingerprints) return true;
 
-    const message = "Security warning: the other side's encryption key changed during the call. Call ended.";
+    if (block === this.remoteFingerprints) return true;
+    this.blockCall("Security warning: the other side's encryption key changed during the call. Call ended.");
+    return false;
+  }
+
+  private blockCall(message: string): void {
     this.emitStatus(message, true);
     if (this.context?.callId) {
       try {
@@ -416,8 +489,49 @@ export class CallManager {
         // Socket may already be disconnected
       }
     }
-    this.endCall(message);
-    return false;
+    this.endCall(message, { securityBlocked: true });
+  }
+
+  private lookupVerifiedKeys(peerId: string): Promise<string[] | null> | null {
+    if (!this.verifiedKeys) return null;
+    const store = this.verifiedKeys;
+    // Unreadable storage: the call goes ahead as unverified (it can't be checked either way)
+    return Promise.resolve()
+      .then(() => store.get(peerId))
+      .catch(() => null);
+  }
+
+  /** Never rejects: without a certificate WebRTC simply makes a new key for this call. */
+  private async loadCertificates(): Promise<unknown[] | undefined> {
+    if (!this.getCertificatesFn) return undefined;
+    try {
+      const certificates = await this.getCertificatesFn();
+      return Array.isArray(certificates) && certificates.length > 0 ? certificates : undefined;
+    } catch {
+      return undefined;
+    }
+  }
+
+  /**
+   * Call after both users read the safety code aloud and it matched. Saves the contact's
+   * current key, so later calls with a different key are blocked. Resolves true if saved.
+   */
+  public async markPeerVerified(): Promise<boolean> {
+    const context = this.context;
+    const fingerprints = this.remoteFingerprints;
+    if (this.state !== "in-call" || !context?.safetyCode || !fingerprints || !this.verifiedKeys) {
+      return false;
+    }
+    const generation = this.callGeneration;
+    try {
+      await this.verifiedKeys.add(context.peerId, fingerprints);
+    } catch {
+      return false;
+    }
+    if (generation === this.callGeneration && this.state === "in-call") {
+      this.setState(this.state, { peerVerified: true });
+    }
+    return true;
   }
 
   /** Only the first local description of a call counts: it carries this connection's certificate. */
@@ -485,9 +599,11 @@ export class CallManager {
 
   // --- PEER CONNECTION SETUP ---
   private setupPeerConnection(callId: string): PeerConnectionLike {
-    const pc = this.createPeerConnectionFn({
-      iceServers: this.iceServers
-    });
+    const pc = this.createPeerConnectionFn(
+      this.certificates
+        ? { iceServers: this.iceServers, certificates: this.certificates }
+        : { iceServers: this.iceServers }
+    );
     this.pc = pc;
 
     // Attach local audio tracks
@@ -629,9 +745,9 @@ export class CallManager {
     }
   }
 
-  private endCall(reason: string): void {
+  private endCall(reason: string, extra?: Partial<CallContext>): void {
     this.cleanup();
-    this.setState("ended", { endedReason: reason });
+    this.setState("ended", { ...extra, endedReason: reason });
 
     // Transition back to idle after a brief moment
     setTimeout(() => {
@@ -677,6 +793,8 @@ export class CallManager {
     this.localSdp = null;
     this.remoteSdp = null;
     this.remoteFingerprints = null;
+    this.verifiedLookup = null;
+    this.certificates = undefined;
   }
 
   public destroy(): void {

@@ -85,7 +85,8 @@ export interface PeerConnectionLike {
 
 export type GetUserMedia = (constraints: { audio: boolean; video: boolean }) => Promise<MediaStreamLike>;
 
-export type CreatePeerConnection = (config: { iceServers: IceServerConfig[] }) => PeerConnectionLike;
+/** `certificates` is only set when the platform gives CallManager a long-lived DTLS certificate. */
+export type CreatePeerConnection = (config: { iceServers: IceServerConfig[]; certificates?: unknown[] }) => PeerConnectionLike;
 
 /** Plays the other person's audio. React Native plays it by itself, so it can be left out there. */
 export interface RemoteAudioOutput {
