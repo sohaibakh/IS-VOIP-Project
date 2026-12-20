@@ -24,6 +24,16 @@ export const sessionStorageAdapter: SessionStorageLike = {
 
 export const generateId = (): string => crypto.randomUUID();
 
+/**
+ * SHA-256 as lowercase hex, for the safety code. crypto.subtle only exists in secure
+ * contexts (https:// or localhost), so on a plain http:// LAN address this rejects and
+ * the call screen says the code is unavailable. There is deliberately no fallback hash.
+ */
+export async function sha256(text: string): Promise<string> {
+  const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return Array.from(new Uint8Array(digest), (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 export const decodeText = (data: ArrayBuffer): string => new TextDecoder().decode(data);
 
 /** Same host as the page: Vite proxies /ws to the server. */

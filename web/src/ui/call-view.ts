@@ -1,5 +1,24 @@
 import type { CallManager } from "@securecall/client-core";
 
+/** Shown during "in-call" only. Never says "verified": only the two people can confirm a match. */
+function renderSafetyCode(code: string | undefined, unavailable: boolean | undefined): string {
+  if (code && /^[0-9 ]+$/.test(code)) {
+    return `
+      <div class="safety-code" id="safety-code">
+        <div class="safety-code-label">Safety code</div>
+        <div class="safety-code-digits">${code}</div>
+        <div class="safety-code-hint">Read this code aloud. If it doesn't match, hang up.</div>
+      </div>`;
+  }
+  if (unavailable) {
+    return `
+      <div class="safety-code safety-code-unavailable" id="safety-code">
+        Safety code unavailable: this call can't be verified.
+      </div>`;
+  }
+  return "";
+}
+
 export function renderCallView(
   container: HTMLElement,
   callManager: CallManager,
@@ -46,6 +65,8 @@ export function renderCallView(
             ? `<div class="call-duration" id="call-timer">${formatDuration(durationSecs)}</div>`
             : `<div class="call-duration" id="call-timer" style="color: var(--text-muted); font-size: 14px;">Voice Call</div>`
         }
+
+        ${state === "in-call" ? renderSafetyCode(context?.safetyCode, context?.safetyCodeUnavailable) : ""}
 
         ${
           statusText

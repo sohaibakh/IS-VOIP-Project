@@ -26,6 +26,7 @@ const callManager = createCallManager({
   getUserMedia: platform.createGetUserMedia(),
   createPeerConnection: platform.createPeerConnection,
   generateId: platform.generateId,
+  sha256: platform.sha256,
   remoteAudio: remoteAudio ? platform.createAudioOutput(remoteAudio) : undefined
 });
 

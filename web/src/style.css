@@ -351,6 +351,44 @@ body {
   color: var(--text-secondary);
 }
 
+.safety-code {
+  margin: 0 auto 24px;
+  max-width: 420px;
+  padding: 16px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-primary);
+  text-align: center;
+}
+
+.safety-code-label {
+  font-size: 12px;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.safety-code-digits {
+  font-family: monospace;
+  font-size: 30px;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  word-spacing: 0.4em;
+  color: var(--text-primary);
+}
+
+.safety-code-hint {
+  margin-top: 8px;
+  font-size: 14px;
+  color: var(--text-secondary);
+}
+
+.safety-code-unavailable {
+  color: var(--accent-red);
+  font-size: 14px;
+}
+
 .call-controls {
   display: flex;
   justify-content: center;

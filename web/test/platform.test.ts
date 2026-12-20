@@ -6,6 +6,15 @@ afterEach(() => {
 });
 
 describe("web platform", () => {
+  it("sha256 returns lowercase hex (NIST \"abc\" vector)", async () => {
+    expect(await platform.sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("sha256 rejects without crypto.subtle (plain http:// on a LAN address), with no fallback", async () => {
+    vi.stubGlobal("crypto", { randomUUID: () => "id" });
+    await expect(platform.sha256("abc")).rejects.toThrow();
+  });
+
   it("stores the session in sessionStorage", () => {
     const data = new Map<string, string>();
     vi.stubGlobal("sessionStorage", {
