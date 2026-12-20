@@ -1,107 +1,98 @@
 import type { CallManager } from "@securecall/client-core";
+import { closeLayer, find, icons, openLayer, waveform } from "./dom.js";
 
-export function renderCallView(
-  container: HTMLElement,
-  callManager: CallManager,
-  statusText: string,
-  isStatusError = false
-): () => void {
-  let timerInterval: ReturnType<typeof setInterval> | null = null;
+export interface CallView {
+  update: (statusText: string, isError: boolean) => void;
+  close: () => void;
+}
 
-  function formatDuration(seconds: number): string {
-    const mins = Math.floor(seconds / 60);
-    const secs = seconds % 60;
-    return `${mins.toString().padStart(2, "0")}:${secs.toString().padStart(2, "0")}`;
-  }
+function formatDuration(seconds: number): string {
+  const part = (n: number) => n.toString().padStart(2, "0");
+  return `${part(Math.floor(seconds / 60))}:${part(seconds % 60)}`;
+}
 
-  function getDurationSeconds(): number {
-    const context = callManager.getContext();
-    if (!context?.startedAt || callManager.getState() !== "in-call") {
-      return 0;
+/** The call screen. It stays in place for the whole call and only its contents change. */
+export function openCallView(callManager: CallManager): CallView {
+  const layer = document.createElement("div");
+  layer.className = "layer call";
+  layer.tabIndex = -1;
+  layer.setAttribute("role", "dialog");
+  layer.setAttribute("aria-modal", "true");
+  layer.setAttribute("aria-labelledby", "call-peer");
+  layer.innerHTML = `
+    <div class="call-top">
+      <p id="call-state" role="status"></p>
+      <p id="call-timer" class="call-timer"></p>
+    </div>
+    <div class="call-main">
+      <div class="monogram monogram-lg" aria-hidden="true"></div>
+      <h1 class="display-sm" id="call-peer"></h1>
+      ${waveform}
+      <p class="call-note" id="call-note" role="status"></p>
+    </div>
+    <div class="call-controls">
+      <button type="button" class="btn btn-ghost btn-lg" id="btn-toggle-mute"></button>
+      <button type="button" class="btn btn-danger btn-lg" id="btn-hangup">${icons.hangup}Hang Up</button>
+    </div>
+  `;
+
+  const stateLabel = find(layer, "#call-state");
+  const timer = find(layer, "#call-timer");
+  const note = find(layer, "#call-note");
+  const mute = find<HTMLButtonElement>(layer, "#btn-toggle-mute");
+  const hangup = find<HTMLButtonElement>(layer, "#btn-hangup");
+
+  const peer = callManager.getContext()?.peerUsername || "Contact";
+  find(layer, ".monogram").textContent = peer.charAt(0).toUpperCase();
+  find(layer, "#call-peer").textContent = `@${peer}`;
+
+  function renderTimer() {
+    const startedAt = callManager.getContext()?.startedAt;
+    // After the call the last time stays on screen
+    if (startedAt && callManager.getState() === "in-call") {
+      timer.textContent = formatDuration(Math.floor((Date.now() - startedAt) / 1000));
     }
-    return Math.floor((Date.now() - context.startedAt) / 1000);
   }
 
-  function render() {
-    const state = callManager.getState();
-    const context = callManager.getContext();
+  function renderMute() {
     const isMuted = callManager.isMuted();
-    const peerName = context?.peerUsername || "Contact";
-    const durationSecs = getDurationSeconds();
-
-    let stateLabel = state as string;
-    if (state === "calling") stateLabel = "Calling...";
-    else if (state === "connecting") stateLabel = "Connecting...";
-    else if (state === "in-call") stateLabel = "Connected (Encrypted Opus)";
-    else if (state === "ended") stateLabel = context?.endedReason || "Call Ended";
-
-    container.innerHTML = `
-      <div class="card call-card">
-        <div class="call-avatar">${peerName.charAt(0).toUpperCase()}</div>
-        <h2 class="call-peer-name">@${peerName}</h2>
-        <span class="call-state-badge call-state-${state}">${stateLabel}</span>
-
-        ${
-          state === "in-call"
-            ? `<div class="call-duration" id="call-timer">${formatDuration(durationSecs)}</div>`
-            : `<div class="call-duration" id="call-timer" style="color: var(--text-muted); font-size: 14px;">Voice Call</div>`
-        }
-
-        ${
-          statusText
-            ? `
-          <div class="alert ${isStatusError ? "alert-error" : "alert-info"}" style="margin: 0 auto 20px; max-width: 400px; text-align: center;">
-            ${statusText}
-          </div>
-        `
-            : ""
-        }
-
-        <div class="call-controls">
-          ${
-            state === "in-call" || state === "connecting"
-              ? `
-            <button type="button" class="btn ${isMuted ? "btn-danger" : "btn-secondary"}" id="btn-toggle-mute">
-              ${isMuted ? "🔇 Unmute Mic" : "🎙️ Mute Mic"}
-            </button>
-          `
-              : ""
-          }
-
-          <button type="button" class="btn btn-danger" id="btn-hangup">
-            🛑 Hang Up
-          </button>
-        </div>
-      </div>
-    `;
-
-    const muteBtn = container.querySelector("#btn-toggle-mute") as HTMLButtonElement | null;
-    muteBtn?.addEventListener("click", () => {
-      callManager.toggleMute();
-      render();
-    });
-
-    const hangupBtn = container.querySelector("#btn-hangup") as HTMLButtonElement | null;
-    hangupBtn?.addEventListener("click", () => {
-      callManager.hangup();
-    });
+    mute.innerHTML = isMuted ? `${icons.micOff}Unmute Mic` : `${icons.mic}Mute Mic`;
+    layer.classList.toggle("is-muted", isMuted);
   }
 
-  render();
+  function update(statusText: string, isError: boolean) {
+    const state = callManager.getState();
+    layer.dataset.state = state;
 
-  timerInterval = setInterval(() => {
-    if (callManager.getState() === "in-call") {
-      const timerEl = container.querySelector("#call-timer");
-      if (timerEl) {
-        timerEl.textContent = formatDuration(getDurationSeconds());
-      }
-    }
-  }, 1000);
+    if (state === "calling") stateLabel.textContent = "Calling…";
+    else if (state === "connecting") stateLabel.textContent = "Connecting…";
+    else if (state === "in-call") stateLabel.textContent = "Connected";
+    else if (state === "ended") stateLabel.textContent = callManager.getContext()?.endedReason || "Call ended";
 
-  return () => {
-    if (timerInterval) {
-      clearInterval(timerInterval);
-      timerInterval = null;
+    // Other states already say the same thing in the label
+    note.textContent = isError || state === "in-call" ? statusText : "";
+    note.classList.toggle("is-error", isError);
+
+    mute.disabled = state !== "in-call" && state !== "connecting";
+    hangup.disabled = state === "ended";
+    renderMute();
+    renderTimer();
+  }
+
+  mute.addEventListener("click", () => {
+    callManager.toggleMute();
+    renderMute();
+  });
+  hangup.addEventListener("click", () => callManager.hangup());
+
+  const interval = setInterval(renderTimer, 1000);
+  openLayer(layer);
+
+  return {
+    update,
+    close: () => {
+      clearInterval(interval);
+      closeLayer(layer);
     }
   };
 }

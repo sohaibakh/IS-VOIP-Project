@@ -1,4 +1,5 @@
-import { api, ApiError } from "../api.js";
+import { api } from "../api.js";
+import { find, logo, waveform } from "./dom.js";
 
 export interface AuthViewOptions {
   onSuccess: () => void;
@@ -6,110 +7,117 @@ export interface AuthViewOptions {
 
 export function renderAuthView(container: HTMLElement, options: AuthViewOptions): void {
   let isRegisterMode = false;
-  let errorMessage = "";
 
-  function render() {
-    container.innerHTML = `
-      <div class="card" style="margin-top: 40px;">
-        <div style="text-align: center; margin-bottom: 24px;">
-          <h2 style="font-size: 24px; font-weight: 700; margin-bottom: 6px;">SecureCall</h2>
-          <p style="color: var(--text-secondary); font-size: 14px;">End-to-End Encrypted Voice Calling</p>
+  container.innerHTML = `
+    <main class="auth">
+      <section class="auth-hero">
+        <div class="auth-hero-top">${logo}<span>Closed and invite-only</span></div>
+        ${waveform}
+        <div>
+          <h1 class="display">Secure<br />Call</h1>
+          <p class="lede">Private, end-to-end encrypted voice calls.</p>
         </div>
+      </section>
 
-        <div class="tab-container">
-          <button type="button" class="tab-btn ${!isRegisterMode ? "active" : ""}" id="tab-login">Log In</button>
-          <button type="button" class="tab-btn ${isRegisterMode ? "active" : ""}" id="tab-register">Register (Invite Only)</button>
-        </div>
+      <section class="auth-panel">
+        <div class="auth-form-wrap">
+          <h2 class="title" id="auth-title"></h2>
 
-        ${errorMessage ? `<div class="alert alert-error">${errorMessage}</div>` : ""}
-
-        <form id="auth-form">
-          <div class="form-group">
-            <label class="form-label" for="username">Username</label>
-            <input class="form-input" id="username" type="text" placeholder="e.g. alice" required autocomplete="username" />
+          <div class="segmented" role="group" aria-label="Log in or register">
+            <button type="button" id="tab-login">Log in</button>
+            <button type="button" id="tab-register">Register</button>
           </div>
 
-          <div class="form-group">
-            <label class="form-label" for="password">Password</label>
-            <input class="form-input" id="password" type="password" placeholder="At least 8 characters" required autocomplete="${isRegisterMode ? "new-password" : "current-password"}" />
-          </div>
-
-          ${
-            isRegisterMode
-              ? `
-            <div class="form-group">
-              <label class="form-label" for="invite-code">Invite Code</label>
-              <input class="form-input" id="invite-code" type="text" placeholder="sc_inv_..." required />
+          <form id="auth-form">
+            <div class="field">
+              <label for="username">Username</label>
+              <input id="username" type="text" required autocomplete="username" autocapitalize="none" spellcheck="false" />
             </div>
-          `
-              : ""
-          }
+            <div class="field">
+              <label for="password">Password</label>
+              <input id="password" type="password" required />
+              <p class="hint" id="password-hint">At least 8 characters</p>
+            </div>
+            <div class="reveal" id="invite-reveal">
+              <div>
+                <div class="field">
+                  <label for="invite-code">Invite code</label>
+                  <input id="invite-code" type="text" placeholder="sc_inv_…" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                </div>
+              </div>
+            </div>
+            <p class="notice notice-error" id="auth-error" role="alert" hidden></p>
+            <button type="submit" class="btn btn-primary btn-block" id="btn-submit"></button>
+          </form>
+        </div>
+      </section>
+    </main>
+  `;
 
-          <button type="submit" class="btn btn-primary" id="btn-submit" style="width: 100%; margin-top: 12px; padding: 12px;">
-            ${isRegisterMode ? "Register Account" : "Log In"}
-          </button>
-        </form>
-      </div>
-    `;
+  const title = find(container, "#auth-title");
+  const segmented = find(container, ".segmented");
+  const tabLogin = find<HTMLButtonElement>(container, "#tab-login");
+  const tabRegister = find<HTMLButtonElement>(container, "#tab-register");
+  const username = find<HTMLInputElement>(container, "#username");
+  const password = find<HTMLInputElement>(container, "#password");
+  const passwordHint = find(container, "#password-hint");
+  const inviteReveal = find(container, "#invite-reveal");
+  const inviteCode = find<HTMLInputElement>(container, "#invite-code");
+  const error = find(container, "#auth-error");
+  const submit = find<HTMLButtonElement>(container, "#btn-submit");
 
-    // Attach listeners
-    const tabLogin = container.querySelector("#tab-login") as HTMLButtonElement;
-    const tabRegister = container.querySelector("#tab-register") as HTMLButtonElement;
-    const form = container.querySelector("#auth-form") as HTMLFormElement;
-    const submitBtn = container.querySelector("#btn-submit") as HTMLButtonElement;
-
-    tabLogin.addEventListener("click", () => {
-      if (isRegisterMode) {
-        isRegisterMode = false;
-        errorMessage = "";
-        render();
-      }
-    });
-
-    tabRegister.addEventListener("click", () => {
-      if (!isRegisterMode) {
-        isRegisterMode = true;
-        errorMessage = "";
-        render();
-      }
-    });
-
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      errorMessage = "";
-
-      const usernameInput = container.querySelector("#username") as HTMLInputElement;
-      const passwordInput = container.querySelector("#password") as HTMLInputElement;
-      const inviteCodeInput = container.querySelector("#invite-code") as HTMLInputElement | null;
-
-      const username = usernameInput.value.trim();
-      const password = passwordInput.value;
-      const inviteCode = inviteCodeInput ? inviteCodeInput.value.trim() : "";
-
-      submitBtn.disabled = true;
-      submitBtn.innerText = isRegisterMode ? "Registering..." : "Logging in...";
-
-      try {
-        if (isRegisterMode) {
-          await api.register({ username, password, inviteCode });
-        } else {
-          await api.login({ username, password });
-        }
-        options.onSuccess();
-      } catch (err: unknown) {
-        if (err instanceof ApiError) {
-          errorMessage = err.message;
-        } else if (err instanceof Error) {
-          errorMessage = err.message;
-        } else {
-          errorMessage = "An unexpected error occurred";
-        }
-        submitBtn.disabled = false;
-        submitBtn.innerText = isRegisterMode ? "Register Account" : "Log In";
-        render();
-      }
-    });
+  function showError(message: string) {
+    error.textContent = message;
+    error.hidden = !message;
   }
 
-  render();
+  function setMode(register: boolean) {
+    isRegisterMode = register;
+    title.textContent = register ? "Create account" : "Welcome back";
+    segmented.classList.toggle("is-second", register);
+    tabLogin.setAttribute("aria-pressed", String(!register));
+    tabRegister.setAttribute("aria-pressed", String(register));
+    password.autocomplete = register ? "new-password" : "current-password";
+    passwordHint.hidden = !register;
+    inviteReveal.classList.toggle("is-open", register);
+    inviteCode.disabled = !register;
+    inviteCode.required = register;
+    submit.textContent = register ? "Create account" : "Log in";
+    showError("");
+  }
+
+  tabLogin.addEventListener("click", () => setMode(false));
+  tabRegister.addEventListener("click", () => setMode(true));
+
+  find<HTMLFormElement>(container, "#auth-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const register = isRegisterMode;
+    const credentials = { username: username.value.trim(), password: password.value };
+
+    showError("");
+    submit.disabled = tabLogin.disabled = tabRegister.disabled = true;
+    submit.textContent = register ? "Creating account…" : "Logging in…";
+
+    let message = "";
+    try {
+      if (register) {
+        await api.register({ ...credentials, inviteCode: inviteCode.value.trim() });
+      } else {
+        await api.login(credentials);
+      }
+    } catch (err: unknown) {
+      message = err instanceof Error && err.message ? err.message : "An unexpected error occurred";
+    }
+
+    submit.disabled = tabLogin.disabled = tabRegister.disabled = false;
+    if (message) {
+      submit.textContent = register ? "Create account" : "Log in";
+      showError(message);
+    } else {
+      options.onSuccess();
+    }
+  });
+
+  setMode(false);
+  username.focus({ preventScroll: true });
 }
