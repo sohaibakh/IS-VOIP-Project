@@ -1,0 +1,1146 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>SecureCall Security Report</title>
+<style>
+@page { size: A4; margin: 20mm 18mm 20mm 18mm;
+  @bottom-left { content: "SecureCall · Security Report"; font: 8pt "Segoe UI", Arial, sans-serif; color: #6b655c; }
+  @bottom-right { content: counter(page) " / " counter(pages); font: 8pt "Segoe UI", Arial, sans-serif; color: #6b655c; } }
+@page cover { margin: 0; @bottom-left { content: none } @bottom-right { content: none } }
+:root { --paper:#f4f0ea; --sand:#e6dfd4; --ink:#0d0d0d; --soft:#5c564c; --line:#8c867d; --red:#a3261d; --amber:#8a5a00; --green:#2f5d34; }
+* { box-sizing: border-box; }
+html { -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+body { margin: 0; font: 9.6pt/1.48 "Segoe UI", Arial, sans-serif; color: var(--ink); }
+h1, h2, h3, .heavy { font-family: "Archivo Black", "Arial Black", Arial, sans-serif; font-weight: 900; letter-spacing: -0.02em; }
+h2 { font-size: 20pt; line-height: 1.1; margin: 0 0 4mm; break-after: avoid; }
+h2 .n { color: var(--line); margin-right: 3mm; }
+h3 { font-size: 12pt; margin: 6mm 0 2mm; break-after: avoid; letter-spacing: -0.01em; }
+h4 { font-size: 10pt; margin: 4mm 0 1mm; break-after: avoid; }
+p { margin: 0 0 2.5mm; }
+ul, ol { margin: 0 0 3mm; padding-left: 5mm; }
+li { margin-bottom: 1mm; }
+code { font: 8.6pt Consolas, "Cascadia Mono", monospace; background: var(--sand); padding: 0 1mm; }
+section.chapter { margin-top: 11mm; }
+section.chapter.newpage { break-before: page; margin-top: 0; }
+h2 + p, h3 + p, h3 + table, h4 + p { break-before: avoid; }
+p, li { orphans: 3; widows: 3; }
+table { width: 100%; border-collapse: collapse; margin: 2mm 0 4mm; font-size: 8.8pt; break-inside: auto; }
+th { text-align: left; background: var(--ink); color: var(--paper); padding: 1.6mm 2mm; font-weight: 700; }
+td { padding: 1.6mm 2mm; border-bottom: 0.3mm solid #cfc9bf; vertical-align: top; }
+tr { break-inside: avoid; }
+tbody tr:nth-child(even) td { background: #faf8f4; }
+.box { background: var(--sand); padding: 4mm 5mm; margin: 3mm 0 4mm; break-inside: avoid; }
+.box.dark { background: var(--ink); color: var(--paper); }
+.box h4 { margin-top: 0; }
+.lede { font-size: 11.5pt; line-height: 1.45; }
+.muted { color: var(--soft); }
+.small { font-size: 8.5pt; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 4mm; }
+.grid3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 3mm; }
+.stat { background: var(--sand); padding: 3.5mm 4mm; break-inside: avoid; }
+.stat b { display: block; font: 900 18pt/1.1 "Archivo Black", "Arial Black", sans-serif; letter-spacing: -0.02em; }
+.tag { display: inline-block; padding: 0.3mm 1.8mm; font-size: 7.8pt; font-weight: 700; color: #fff; white-space: nowrap; }
+.high { background: var(--red); } .med { background: var(--amber); } .low { background: #5c564c; } .ok { background: var(--green); }
+figure { margin: 2mm 0 3mm; break-inside: avoid; }
+figcaption { font-size: 8.5pt; color: var(--soft); margin-top: 1.5mm; }
+svg text { font-family: "Segoe UI", Arial, sans-serif; }
+.finding { border-top: 0.6mm solid var(--ink); padding-top: 2mm; margin-top: 5mm; break-inside: avoid; }
+.finding h4 { margin: 0 0 1.5mm; font-size: 10.5pt; }
+.toc { list-style: none; padding: 0; font-size: 10.5pt; }
+.toc li { display: flex; gap: 4mm; padding: 1.05mm 0; border-bottom: 0.3mm solid #cfc9bf; margin: 0; }
+.toc .n { width: 9mm; font-weight: 700; color: var(--soft); }
+.code-sample { font: 13pt/1 Consolas, monospace; letter-spacing: 0.08em; font-weight: 700; }
+/* Cover */
+.cover { page: cover; height: 297mm; background: var(--paper); position: relative; overflow: hidden; }
+.cover .top { position: absolute; left: 18mm; right: 18mm; top: 16mm; display: flex; justify-content: space-between; font-weight: 700; font-size: 9.5pt; }
+.cover .title { position: absolute; left: 18mm; top: 100mm; }
+.cover h1 { font-size: 64pt; line-height: 0.88; letter-spacing: -0.045em; margin: 0; }
+.cover .sub { font-size: 15pt; margin-top: 7mm; max-width: 140mm; }
+.cover .panel { position: absolute; left: 0; right: 0; bottom: 0; height: 72mm; background: var(--ink); color: var(--paper); padding: 13mm 18mm; display: grid; grid-template-columns: 1fr 1fr; gap: 8mm; font-size: 9.5pt; }
+.cover .panel b { display: block; font-size: 8pt; letter-spacing: 0.08em; color: #b8b1a6; margin-bottom: 1.5mm; }
+.wave { position: absolute; right: 18mm; top: 44mm; }
+.refs { padding-left: 7mm; font-size: 9pt; } .refs li { margin-bottom: 1.8mm; }
+figure img { display: block; }
+th code { background: #2a2825; color: #f4f0ea; }
+</style>
+</head>
+<body>
+
+<!-- ================= COVER ================= -->
+<div class="cover">
+  <div class="top"><span>University semester project · Information Security</span><span>Closed and invite-only</span></div>
+  <svg class="wave" width="230" height="110" viewBox="0 0 230 110" aria-hidden="true">
+    <g fill="#0d0d0d">
+      <rect x="0" y="43" width="7" height="24" rx="3.5"/><rect x="14" y="35" width="7" height="40" rx="3.5"/><rect x="28" y="45" width="7" height="20" rx="3.5"/><rect x="42" y="22" width="7" height="66" rx="3.5"/><rect x="56" y="38" width="7" height="34" rx="3.5"/><rect x="70" y="10" width="7" height="90" rx="3.5"/><rect x="84" y="30" width="7" height="50" rx="3.5"/><rect x="98" y="0" width="7" height="110" rx="3.5"/><rect x="112" y="20" width="7" height="70" rx="3.5"/><rect x="126" y="6" width="7" height="98" rx="3.5"/><rect x="140" y="28" width="7" height="54" rx="3.5"/><rect x="154" y="16" width="7" height="78" rx="3.5"/><rect x="168" y="36" width="7" height="38" rx="3.5"/><rect x="182" y="26" width="7" height="58" rx="3.5"/><rect x="196" y="42" width="7" height="26" rx="3.5"/><rect x="210" y="34" width="7" height="42" rx="3.5"/><rect x="224" y="46" width="6" height="18" rx="3"/>
+    </g>
+  </svg>
+  <div class="title">
+    <h1>Secure<br>Call</h1>
+    <p class="sub"><b>Security Report.</b> How a private, end-to-end encrypted voice calling app for web and Android protects its users, how we verified it, and where its limits are.</p>
+  </div>
+  <div class="panel">
+    <div><b>TEAM</b>Sohaib Akhtar<br>Nosherwan Tahir<br>Muhammad Sadiq<br>Saim Tariq</div>
+    <div><b>DOCUMENT</b>Version 2.0 · 22 December 2026<br>Covers the code on <code style="background:#2a2825;color:#f4f0ea">main</code> at commit <code style="background:#2a2825;color:#f4f0ea">b5bca2d</code><br><br><b>CLASSIFICATION</b>Private, not anonymous</div>
+  </div>
+</div>
+
+<!-- ================= ABSTRACT ================= -->
+<section class="chapter newpage">
+<h2>Abstract</h2>
+<p class="lede">Most voice calling systems either leave call audio readable by their servers or ask users to trust the operator without any way of checking. This project set out to build SecureCall, a closed, invite-only voice calling application for web browsers and Android phones in which the audio is encrypted end to end, and in which users can detect, and for known contacts prevent, an attack by the server itself.</p>
+<p>The system uses WebRTC for media, so every call is protected by DTLS-SRTP with fresh elliptic-curve Diffie-Hellman keys and therefore forward secrecy. A Node.js signaling server built with Fastify and WebSockets introduces the two devices but never sees the media keys. Accounts are protected by single-use invite codes, Argon2id password hashing, rate limiting and HMAC-signed JSON Web Tokens, and every message that crosses a boundary is validated against a shared set of zod schemas. To close the one gap that DTLS-SRTP leaves open, a signaling server that swaps the certificate fingerprints, we designed a 20-digit <i>safety code</i> derived with SHA-256 from both devices' DTLS fingerprints. Users read it aloud; once they confirm it matches, the contact's key is pinned on the device and any later call with a different key is blocked before it connects. No cryptographic primitive was implemented by the team.</p>
+<p>We evaluated the system with 270 automated tests, a 27-check attack probe run against a production-configured server, an end-to-end test in two real browsers and manual calls on Android phones. The probe confirmed the main controls and found eight weaknesses in the surrounding service, none of which exposes call audio, for example username discovery through login timing and an unrestricted CORS policy. The report documents the design, the implementation, the evidence and the limits honestly: SecureCall provides private calls, not anonymous ones, because the server still sees who calls whom and when.</p>
+<p class="small muted" style="margin-top:6mm"><b>Keywords:</b> VoIP security, WebRTC, DTLS-SRTP, end-to-end encryption, man-in-the-middle, short authentication string, key pinning, Argon2id, JSON Web Token, threat modelling.</p>
+</section>
+
+<!-- ================= CONTENTS ================= -->
+<section class="chapter newpage">
+<h2>Contents</h2>
+<ul class="toc">
+  <li><span class="n"></span>Abstract</li>
+  <li><span class="n"></span>Executive summary</li>
+  <li><span class="n">1</span>Introduction</li>
+  <li><span class="n">2</span>Background and related work</li>
+  <li><span class="n">3</span>Methodology</li>
+  <li><span class="n">4</span>Requirements</li>
+  <li><span class="n">5</span>System and architecture</li>
+  <li><span class="n">6</span>Implementation</li>
+  <li><span class="n">7</span>Threat model</li>
+  <li><span class="n">8</span>Call audio encryption (DTLS-SRTP)</li>
+  <li><span class="n">9</span>Man-in-the-middle protection: safety codes and verified keys</li>
+  <li><span class="n">10</span>Accounts, passwords and sessions</li>
+  <li><span class="n">11</span>Signaling server security</li>
+  <li><span class="n">12</span>NAT traversal (STUN and TURN)</li>
+  <li><span class="n">13</span>Push notifications</li>
+  <li><span class="n">14</span>Secrets, configuration and storage on devices</li>
+  <li><span class="n">15</span>Secure development process</li>
+  <li><span class="n">16</span>Cryptographic algorithms summary</li>
+  <li><span class="n">17</span>Verification and testing</li>
+  <li><span class="n">18</span>Known limitations</li>
+  <li><span class="n">19</span>Findings and recommendations</li>
+  <li><span class="n">20</span>Project management</li>
+  <li><span class="n">21</span>Future work</li>
+  <li><span class="n">22</span>Conclusion</li>
+  <li><span class="n"></span>References</li>
+  <li><span class="n">A</span>Appendix: settings, glossary and running locally</li>
+</ul>
+<p class="muted small" style="margin-top:8mm">Sources: the project's code, <code>docs/threat-model.md</code>, <code>docs/protocol.md</code>, <code>docs/push.md</code> and <code>docs/api.md</code>. Every measured value in Chapter 17 comes from running the code on 22 December 2026, not from documentation.</p>
+</section>
+
+<!-- ================= 1 SUMMARY ================= -->
+<section class="chapter newpage">
+<h2>Executive summary</h2>
+<p class="lede">SecureCall is a closed, invite-only voice calling app. Two people can call each other from a browser or an Android phone, and the audio is encrypted between the two devices, so neither our server nor a relay in the middle can listen in.</p>
+<p>We built it on proven standards and wrote no cryptography of our own: WebRTC's DTLS-SRTP encrypts the audio, Argon2id protects passwords, signed JSON Web Tokens prove who is logged in, and SHA-256 produces a safety code that lets users detect a server that tries to sit in the middle of a call.</p>
+
+<div class="grid3" style="margin:5mm 0">
+  <div class="stat"><b>270</b>automated tests, all passing</div>
+  <div class="stat"><b>23 of 27</b>attack checks behaved as designed in our probe</div>
+  <div class="stat"><b>0</b>custom cryptographic algorithms</div>
+</div>
+
+<h3>What is protected</h3>
+<table>
+<thead><tr><th style="width:30%">Asset</th><th style="width:40%">Protection</th><th>Main threat stopped</th></tr></thead>
+<tbody>
+<tr><td>Call audio</td><td>DTLS-SRTP (WebRTC), new keys for every call</td><td>Eavesdropping on Wi-Fi, ISP or TURN relay</td></tr>
+<tr><td>Who you are talking to</td><td>20-digit safety code and saved verified keys</td><td>A malicious or hacked server in the middle of a call</td></tr>
+<tr><td>Passwords</td><td>Argon2id (64 MB memory, 3 passes), random salt</td><td>Cracking after a database leak</td></tr>
+<tr><td>Accounts</td><td>Single-use invite codes, 10 login tries per minute</td><td>Strangers signing up, password guessing</td></tr>
+<tr><td>Sessions</td><td>HMAC-SHA256 signed tokens that expire</td><td>Forged or edited logins</td></tr>
+<tr><td>Server messages</td><td>Every message checked against shared zod schemas; only the two callers can act on a call</td><td>Malformed input, call hijacking</td></tr>
+</tbody></table>
+
+<h3>What is not protected</h3>
+<p>We say clearly that SecureCall is <b>private, not anonymous</b>. The server knows who called whom and when. In local development, signaling runs over plain <code>ws://</code>. Google can see that an incoming-call push was sent, and the caller's name. Chapter 18 lists every limit.</p>
+
+<h3>Most important findings</h3>
+<p>Our own probe and code review found eight weaknesses, none of which exposes call audio. The most important are that usernames can be discovered from login timing (F1), the server allows requests from any website (F2), and the server accepts very large WebSocket messages (F4). Chapter 19 gives a fix for each.</p>
+</section>
+
+<!-- ================= 1 INTRODUCTION ================= -->
+<section class="chapter newpage">
+<h2><span class="n">1</span>Introduction</h2>
+<h3>1.1 Background</h3>
+<p>Voice over IP (VoIP) has replaced much of traditional telephony. Early VoIP systems built on SIP and RTP sent audio in clear text, so anyone on the network path could record a call. Later standards added encryption, but in many deployments the keys are exchanged through the signaling server (SDES, [12]), which means the provider, or anyone who compromises the provider, can still decrypt the audio. Modern messengers such as Signal and WhatsApp solved this with end-to-end encryption and a way for users to compare keys [15], [16]. This project applies the same ideas, using only open standards, to a small closed calling service.</p>
+
+<h3>1.2 Problem statement</h3>
+<p>A small group, such as a team or a class, needs to make voice calls that:</p>
+<ul>
+<li>cannot be listened to by the network, a relay server or the service's own server;</li>
+<li>are only available to invited members;</li>
+<li>work in a web browser and on Android phones, including when the phone app is closed; and</li>
+<li>let users check, without special knowledge, that nobody is sitting in the middle of the call.</li>
+</ul>
+<p>Encryption alone does not meet the last point. In WebRTC the encryption keys are authenticated by fingerprints that travel through the signaling server, so a dishonest server can replace them and decrypt everything without either user noticing [3]. Our central security question is therefore: <i>how can two users trust the encryption of a call even if they do not trust the server that connects them?</i></p>
+
+<h3>1.3 Objectives</h3>
+<ol>
+<li>Design and document a signaling protocol and a threat model before writing code.</li>
+<li>Build a server, a web client and an Android client that support invite-only registration, contacts and encrypted one-to-one voice calls.</li>
+<li>Encrypt all call audio end to end with standard protocols and no custom cryptography.</li>
+<li>Protect accounts against password guessing, database theft and forged sessions.</li>
+<li>Give users a practical way to detect, and for verified contacts block, a man-in-the-middle attack by the signaling server.</li>
+<li>Ring an Android phone for incoming calls even when the app is closed, without weakening call encryption.</li>
+<li>Verify the security claims with automated tests and practical attacks, and report the remaining weaknesses honestly.</li>
+</ol>
+
+<h3>1.4 Scope</h3>
+<table>
+<thead><tr><th style="width:50%">In scope</th><th>Out of scope (not decided by the team)</th></tr></thead>
+<tbody>
+<tr><td>One-to-one voice calls: web↔web, web↔Android, Android↔Android</td><td>Group calls, video calls, text chat</td></tr>
+<tr><td>Invite-only accounts, contacts, invite codes</td><td>iOS app, push notifications for the web</td></tr>
+<tr><td>Incoming-call push to Android through Firebase</td><td>A "call cancelled" push when the caller hangs up early</td></tr>
+<tr><td>Safety codes, verified keys and key reset</td><td>Hosting on a public server; everything runs on a local network</td></tr>
+<tr><td>Local coturn server for STUN and TURN</td><td>Anonymity: hiding who calls whom</td></tr>
+</tbody></table>
+
+<h3>1.5 Contributions</h3>
+<ul>
+<li>A working, tested calling system for web and Android that shares one call engine between platforms.</li>
+<li>A <b>safety code and key-pinning scheme</b> for WebRTC built only from SHA-256 and the DTLS fingerprints WebRTC already exposes, with no server or protocol changes.</li>
+<li>A documented threat model and an independent attack probe whose results, good and bad, are reported here.</li>
+</ul>
+
+<h3>1.6 Structure of this report</h3>
+<p>Chapter 2 reviews related systems. Chapter 3 explains how we worked and how we verified the system. Chapter 4 lists the requirements and Chapters 5 and 6 describe the architecture and implementation. Chapter 7 sets out the threat model, and Chapters 8 to 16 describe each security control. Chapter 17 presents the test evidence, Chapter 18 the known limitations and Chapter 19 the weaknesses we found. Chapters 20 to 22 cover project management, future work and the conclusion.</p>
+</section>
+
+<!-- ================= 2 RELATED WORK ================= -->
+<section class="chapter">
+<h2><span class="n">2</span>Background and related work</h2>
+<h3>2.1 Securing real-time media</h3>
+<p><b>SRTP</b> [4] encrypts and authenticates RTP audio packets, but it does not say how the two sides agree on keys. Three main approaches exist:</p>
+<table>
+<thead><tr><th style="width:20%">Approach</th><th style="width:44%">How keys are agreed</th><th>Who can decrypt</th></tr></thead>
+<tbody>
+<tr><td>SDES [12]</td><td>Keys are written into the SIP/SDP signaling messages</td><td>Both users <b>and every signaling server</b> on the path</td></tr>
+<tr><td>DTLS-SRTP [5]</td><td>A DTLS handshake directly between the devices; certificates are authenticated by fingerprints in the SDP</td><td>Only the two devices, as long as the fingerprints are genuine</td></tr>
+<tr><td>ZRTP [11]</td><td>Diffie-Hellman in the media path; users compare a short authentication string (SAS) aloud</td><td>Only the two devices, and users can detect a man in the middle</td></tr>
+</tbody></table>
+<p>WebRTC makes DTLS-SRTP mandatory [3], [6], which removes the SDES problem. The remaining risk is that the fingerprints themselves come through signaling. ZRTP solved the same problem with a spoken short authentication string; SecureCall borrows this idea and applies it to WebRTC's DTLS fingerprints.</p>
+
+<h3>2.2 Existing applications</h3>
+<table>
+<thead><tr><th style="width:15%">System</th><th style="width:30%">Call encryption</th><th style="width:30%">Key verification</th><th>Notes</th></tr></thead>
+<tbody>
+<tr><td>Signal</td><td>End to end; keys derived from the Signal Protocol session</td><td>60-digit safety number or QR code [15]</td><td>Strong but custom protocol stack; a large audited codebase</td></tr>
+<tr><td>WhatsApp</td><td>End to end, based on the Signal Protocol [16]</td><td>60-digit security code or QR code</td><td>Closed source; metadata held by Meta</td></tr>
+<tr><td>Jitsi Meet</td><td>DTLS-SRTP; in group meetings the media server decrypts unless optional E2EE is turned on</td><td>No user-facing check by default</td><td>Open source, self-hostable</td></tr>
+<tr><td>Classic SIP softphones</td><td>Often none, or SDES-SRTP</td><td>None, or ZRTP SAS in some clients</td><td>Provider can usually listen</td></tr>
+<tr><td><b>SecureCall</b></td><td>End to end, standard WebRTC DTLS-SRTP</td><td>20-digit safety code, then key pinning</td><td>Small, invite-only, no custom cryptography</td></tr>
+</tbody></table>
+<h3>2.3 How SecureCall differs</h3>
+<ul>
+<li><b>Standard building blocks only.</b> Unlike Signal and WhatsApp we do not add a separate key-agreement protocol; we rely on WebRTC's DTLS-SRTP and only <i>authenticate</i> its fingerprints.</li>
+<li><b>Detection becomes prevention.</b> Like Signal's verified safety numbers, a confirmed code is remembered. A changed key blocks the call <i>before</i> any audio flows, rather than only showing a warning.</li>
+<li><b>Honest scope.</b> We do not claim anonymity. Like the commercial apps, the server still sees metadata (Chapter 18).</li>
+</ul>
+</section>
+
+<!-- ================= 3 METHODOLOGY ================= -->
+<section class="chapter newpage">
+<h2><span class="n">3</span>Methodology</h2>
+<h3>3.1 Development approach</h3>
+<p>We worked in two phases with small, reviewed steps:</p>
+<table>
+<thead><tr><th style="width:18%">Phase</th><th style="width:22%">Dates</th><th>Deliverables</th></tr></thead>
+<tbody>
+<tr><td>Phase 1</td><td>28 Oct to 30 Nov 2026</td><td>Protocol, threat model, shared schemas, server, web client, local run set-up, server-side push</td></tr>
+<tr><td>Phase 2</td><td>30 Nov to 22 Dec 2026</td><td>Shared client core, Android app, foreground service, incoming-call push on the phone, safety codes and verified keys, redesigned user interface</td></tr>
+</tbody></table>
+<p>Three rules shaped the work:</p>
+<ol>
+<li><b>Threat model first.</b> We listed assets, adversaries and trust boundaries before choosing technologies, and updated the model with every feature.</li>
+<li><b>Protocol first.</b> Every signaling message was defined in <code>docs/protocol.md</code> and as a zod schema before the server or clients used it.</li>
+<li><b>No custom cryptography.</b> Every security property comes from WebRTC, Argon2id, HMAC-SHA256 or the platform's SHA-256.</li>
+</ol>
+<p>Changes went through feature branches and pull requests. Each needed an approving review from another member, and continuous integration ran type-checking and all tests on every pull request (Chapter 15).</p>
+
+<h3>3.2 Threat modelling method</h3>
+<p>We used an asset-centred approach in the style of Shostack [18]. We named what we protect (Chapter 7), listed realistic attackers and what each can do, drew trust boundaries between the devices, the server and the network, and then chose a control for each threat or recorded it as an accepted limitation. Accepted limitations are listed in Chapter 18 and in <code>docs/threat-model.md</code>.</p>
+
+<h3>3.3 Verification method</h3>
+<p>We used four independent kinds of evidence, so that no claim depends on documentation alone:</p>
+<table>
+<thead><tr><th style="width:24%">Method</th><th style="width:44%">What it checks</th><th>Where reported</th></tr></thead>
+<tbody>
+<tr><td>Automated tests (Vitest)</td><td>Each package's logic: schemas, authentication, signaling rules, call state machine, safety code, key blocking</td><td>Section 17.1</td></tr>
+<tr><td>Attack probe</td><td>A script that starts a production-configured server and attacks it as an outsider or a malicious user would</td><td>Section 17.2</td></tr>
+<tr><td>Browser end-to-end test</td><td>A real call between two separate Chrome profiles with a fake microphone: safety codes, verification and blocking</td><td>Section 17.3</td></tr>
+<tr><td>Manual device tests</td><td>Calls on real Android phones and browsers on one local network</td><td>Section 17.4</td></tr>
+</tbody></table>
+<p>All measurements in this report were taken on 22 December 2026 on the code in <code>main</code> at commit <code>b5bca2d</code>.</p>
+
+<h3>3.4 Tools</h3>
+<table>
+<thead><tr><th style="width:28%">Purpose</th><th>Tools</th></tr></thead>
+<tbody>
+<tr><td>Language and build</td><td>TypeScript, pnpm workspaces, Vite</td></tr>
+<tr><td>Server</td><td>Node.js 20+, Fastify 5, <code>ws</code>, better-sqlite3, argon2, @fastify/jwt, @fastify/rate-limit</td></tr>
+<tr><td>Clients</td><td>Browser WebRTC; Expo SDK 58, React Native, react-native-webrtc, expo-secure-store, expo-crypto, expo-notifications</td></tr>
+<tr><td>Infrastructure</td><td>coturn (STUN/TURN), Firebase Cloud Messaging</td></tr>
+<tr><td>Quality</td><td>Vitest, zod, GitHub Actions, CODEOWNERS, headless Chrome</td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 4 REQUIREMENTS ================= -->
+<section class="chapter">
+<h2><span class="n">4</span>Requirements</h2>
+<h3>4.1 Functional requirements</h3>
+<table>
+<thead><tr><th style="width:9%">ID</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>FR1</td><td>A person can register only with a valid, unused invite code.</td></tr>
+<tr><td>FR2</td><td>A user can log in and log out on the web and on Android.</td></tr>
+<tr><td>FR3</td><td>A user can add contacts by username and see their list of contacts.</td></tr>
+<tr><td>FR4</td><td>A user can generate invite codes for new people.</td></tr>
+<tr><td>FR5</td><td>Two users can make a one-to-one voice call web↔web, web↔Android and Android↔Android.</td></tr>
+<tr><td>FR6</td><td>The callee can accept or decline; an unanswered call stops ringing after 45 seconds.</td></tr>
+<tr><td>FR7</td><td>Either side can mute the microphone or hang up.</td></tr>
+<tr><td>FR8</td><td>A call on Android keeps running when the app goes to the background, with a visible notification.</td></tr>
+<tr><td>FR9</td><td>A closed Android app rings with an incoming-call notification that can accept or decline.</td></tr>
+<tr><td>FR10</td><td>During a call both sides see a safety code; users can mark a contact verified and later reset it.</td></tr>
+</tbody></table>
+<h3>4.2 Security requirements</h3>
+<table>
+<thead><tr><th style="width:9%">ID</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>SR1</td><td>Call audio must be readable only by the two devices in the call.</td></tr>
+<tr><td>SR2</td><td>Altered or injected audio packets must be rejected.</td></tr>
+<tr><td>SR3</td><td>Stealing a device's long-term key must not reveal earlier calls (forward secrecy).</td></tr>
+<tr><td>SR4</td><td>Users must be able to detect a signaling server that places itself in the middle, and verified contacts must be protected from it.</td></tr>
+<tr><td>SR5</td><td>Passwords must not be recoverable from a stolen database at practical cost.</td></tr>
+<tr><td>SR6</td><td>Only invited people can create accounts.</td></tr>
+<tr><td>SR7</td><td>Password guessing must be slowed down.</td></tr>
+<tr><td>SR8</td><td>Forged, edited or expired sessions must be rejected.</td></tr>
+<tr><td>SR9</td><td>Only the two participants can act on a call.</td></tr>
+<tr><td>SR10</td><td>Every message that crosses a boundary must be validated.</td></tr>
+<tr><td>SR11</td><td>Secrets must never be committed to the repository, and the server must refuse unsafe configuration.</td></tr>
+<tr><td>SR12</td><td>Push notifications must carry no secrets or keys, and must be limited against abuse.</td></tr>
+<tr><td>SR13</td><td>The documentation must state honestly what is not protected, including metadata.</td></tr>
+</tbody></table>
+<p>Section 17.5 maps each security requirement to the controls that meet it and the evidence that they work.</p>
+</section>
+
+<!-- ================= 2 ARCHITECTURE ================= -->
+<section class="chapter newpage">
+<h2><span class="n">5</span>System and architecture</h2>
+<p>SecureCall has three parts: the apps people use, our server, and two outside helpers. Both apps share one package of call logic, so the security rules are written once.</p>
+
+<figure>
+<svg width="100%" viewBox="0 0 700 300" style="max-height:62mm">
+  <defs><marker id="ar" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto-start-reverse"><path d="M0 0 10 5 0 10z" fill="#0d0d0d"/></marker></defs>
+  <rect x="10" y="20" width="180" height="62" fill="#f4f0ea" stroke="#0d0d0d" stroke-width="2"/><text x="100" y="46" text-anchor="middle" font-weight="700" font-size="14">Web app</text><text x="100" y="66" text-anchor="middle" font-size="11">Vite + TypeScript</text>
+  <rect x="10" y="100" width="180" height="62" fill="#f4f0ea" stroke="#0d0d0d" stroke-width="2"/><text x="100" y="126" text-anchor="middle" font-weight="700" font-size="14">Android app</text><text x="100" y="146" text-anchor="middle" font-size="11">Expo + react-native-webrtc</text>
+  <rect x="10" y="190" width="180" height="62" fill="#0d0d0d"/><text x="100" y="216" text-anchor="middle" font-weight="700" font-size="14" fill="#f4f0ea">Client core</text><text x="100" y="236" text-anchor="middle" font-size="11" fill="#f4f0ea">shared call and security logic</text>
+  <rect x="260" y="20" width="200" height="232" fill="#e6dfd4"/><text x="360" y="44" text-anchor="middle" font-weight="700" font-size="14">Server (Node.js)</text>
+  <rect x="276" y="60" width="168" height="50" fill="#f4f0ea" stroke="#0d0d0d"/><text x="360" y="82" text-anchor="middle" font-weight="700" font-size="12">REST API (Fastify)</text><text x="360" y="99" text-anchor="middle" font-size="10">accounts, contacts, invites</text>
+  <rect x="276" y="120" width="168" height="50" fill="#f4f0ea" stroke="#0d0d0d"/><text x="360" y="142" text-anchor="middle" font-weight="700" font-size="12">Signaling (WebSocket)</text><text x="360" y="159" text-anchor="middle" font-size="10">sets up calls</text>
+  <rect x="276" y="180" width="168" height="50" fill="#f4f0ea" stroke="#0d0d0d"/><text x="360" y="202" text-anchor="middle" font-weight="700" font-size="12">SQLite database</text><text x="360" y="219" text-anchor="middle" font-size="10">users, invites, contacts, devices</text>
+  <rect x="520" y="40" width="170" height="62" fill="#f4f0ea" stroke="#0d0d0d" stroke-width="2"/><text x="605" y="66" text-anchor="middle" font-weight="700" font-size="13">Firebase (Google)</text><text x="605" y="86" text-anchor="middle" font-size="10">wakes the phone for a call</text>
+  <rect x="520" y="170" width="170" height="62" fill="#f4f0ea" stroke="#0d0d0d" stroke-width="2"/><text x="605" y="196" text-anchor="middle" font-weight="700" font-size="13">coturn</text><text x="605" y="216" text-anchor="middle" font-size="10">STUN finds a path, TURN relays</text>
+  <line x1="190" y1="60" x2="262" y2="85" stroke="#0d0d0d" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="190" y1="130" x2="262" y2="145" stroke="#0d0d0d" stroke-width="2" marker-end="url(#ar)"/>
+  <line x1="460" y1="85" x2="518" y2="75" stroke="#0d0d0d" stroke-width="2" stroke-dasharray="5 4" marker-end="url(#ar)"/>
+  <polyline points="190,235 225,235 225,272 605,272 605,236" fill="none" stroke="#0d0d0d" stroke-width="4" marker-end="url(#ar)"/>
+  <text x="225" y="58" font-size="10">HTTPS/REST</text><text x="208" y="126" font-size="10">WebSocket</text><text x="478" y="70" font-size="10">push</text>
+  <text x="240" y="292" font-size="11" font-weight="700">thick line: encrypted audio (DTLS-SRTP), direct between the devices or through TURN</text>
+</svg>
+<figcaption>Figure 1. Architecture. The server only introduces the two devices; audio never passes through it.</figcaption>
+</figure>
+
+<h3>Components and their security role</h3>
+<table>
+<thead><tr><th style="width:24%">Component</th><th style="width:24%">Technology</th><th>Security role</th></tr></thead>
+<tbody>
+<tr><td>Web app</td><td>Vite, TypeScript</td><td>Encrypts audio with the browser's WebRTC; keeps the DTLS key in IndexedDB; shows the safety code</td></tr>
+<tr><td>Android app</td><td>Expo SDK 58, React Native, react-native-webrtc</td><td>Same as web; keeps the session, DTLS key and verified keys in <code>expo-secure-store</code> (Android Keystore)</td></tr>
+<tr><td>Client core</td><td>TypeScript package</td><td>Call state machine, safety code, key pinning, message validation. Used by both apps</td></tr>
+<tr><td>Shared package</td><td>zod schemas</td><td>One definition of every message and REST body, used by server and clients</td></tr>
+<tr><td>REST API</td><td>Fastify 5</td><td>Registration, login, contacts, invites, ICE and device endpoints; rate limits</td></tr>
+<tr><td>Signaling</td><td><code>ws</code> library</td><td>Authenticates each connection and relays call messages only between the two callers</td></tr>
+<tr><td>Database</td><td>SQLite, better-sqlite3</td><td>Stores Argon2id hashes, never passwords; parameterised queries only</td></tr>
+<tr><td>coturn</td><td>STUN/TURN server</td><td>Relays encrypted audio when no direct path exists; cannot decrypt it</td></tr>
+<tr><td>Firebase Cloud Messaging</td><td>FCM HTTP v1</td><td>Wakes an Android phone for an incoming call</td></tr>
+</tbody></table>
+
+<h3>What the server stores</h3>
+<table>
+<thead><tr><th style="width:24%">Table</th><th style="width:40%">Columns</th><th>Sensitivity</th></tr></thead>
+<tbody>
+<tr><td><code>users</code></td><td>id, username, password_hash, created_at</td><td>Hash only. Argon2id makes it slow to crack</td></tr>
+<tr><td><code>invite_codes</code></td><td>code, created_by, used_by, created_at, used_at</td><td>Shows who invited whom</td></tr>
+<tr><td><code>contacts</code></td><td>user_id, contact_id, created_at</td><td>Social graph</td></tr>
+<tr><td><code>devices</code></td><td>id, user_id, platform, FCM token, created_at</td><td>Links a phone to an account</td></tr>
+</tbody></table>
+<p>Call audio is never stored. Call events are kept only in memory while a call is active; the server does not write a call history to the database.</p>
+</section>
+
+<!-- ================= 6 IMPLEMENTATION ================= -->
+<section class="chapter newpage">
+<h2><span class="n">6</span>Implementation</h2>
+<p>The code is one pnpm workspace with five packages. The repository on <code>main</code> has 97 commits from four members.</p>
+<table>
+<thead><tr><th style="width:24%">Folder</th><th>Contents</th></tr></thead>
+<tbody>
+<tr><td><code>packages/shared</code></td><td>zod schemas for every signaling message, REST body and push payload, and the TypeScript types derived from them</td></tr>
+<tr><td><code>packages/client-core</code></td><td>Platform-free client logic: REST client, signaling client with reconnect, call state machine, safety code, verified-key store, push payload parsing</td></tr>
+<tr><td><code>server/</code></td><td>Fastify REST API (<code>src/routes</code>), WebSocket signaling (<code>src/signaling</code>), SQLite repository (<code>src/db</code>), Argon2id (<code>src/auth</code>), FCM push (<code>src/push</code>)</td></tr>
+<tr><td><code>web/</code></td><td>Vite client: browser platform adapter (<code>src/platform.ts</code>) and screens (<code>src/ui</code>)</td></tr>
+<tr><td><code>mobile/</code></td><td>Expo Android app (<code>src/screens</code>) and a native Kotlin module (<code>modules/call-service</code>)</td></tr>
+<tr><td><code>infra/</code></td><td>Local coturn configuration</td></tr>
+</tbody></table>
+
+<h3>6.1 Signaling protocol</h3>
+<p>Every WebSocket frame is JSON with a <code>type</code>, an <code>id</code> for correlation and a typed <code>payload</code>, validated on both sides by <code>packages/shared/src/protocol.ts</code>.</p>
+<table>
+<thead><tr><th style="width:50%">Client → server</th><th>Server → client</th></tr></thead>
+<tbody>
+<tr><td><code>auth</code>: present the JWT</td><td><code>auth-ok</code>, <code>auth-error</code></td></tr>
+<tr><td><code>call-request</code>: call a user</td><td><code>incoming-call</code> to the callee</td></tr>
+<tr><td><code>call-accept</code>, <code>call-reject</code></td><td><code>call-accepted</code>, <code>call-rejected</code> (reason: declined, busy, timeout)</td></tr>
+<tr><td><code>offer</code>, <code>answer</code>, <code>ice-candidate</code>: WebRTC set-up</td><td>Forwarded unchanged to the other participant</td></tr>
+<tr><td><code>hangup</code></td><td><code>hangup</code> to the other participant</td></tr>
+<tr><td></td><td><code>peer-offline</code>, <code>error</code> (codes such as <code>BAD_REQUEST</code>, <code>UNAUTHORIZED</code>, <code>RATE_LIMITED</code>)</td></tr>
+</tbody></table>
+
+<h3>6.2 REST API</h3>
+<table>
+<thead><tr><th style="width:34%">Endpoint</th><th style="width:16%">Login needed</th><th>Purpose</th></tr></thead>
+<tbody>
+<tr><td><code>POST /api/auth/register</code></td><td>No</td><td>Create an account with an invite code (rate-limited)</td></tr>
+<tr><td><code>POST /api/auth/login</code></td><td>No</td><td>Return a JWT (rate-limited)</td></tr>
+<tr><td><code>GET /api/contacts</code>, <code>POST /api/contacts</code></td><td>Yes</td><td>List contacts, add one by username</td></tr>
+<tr><td><code>POST /api/invites</code></td><td>Yes</td><td>Create an invite code (at most 5 unused)</td></tr>
+<tr><td><code>GET /api/ice-config</code></td><td>Yes</td><td>STUN and TURN servers and credentials</td></tr>
+<tr><td><code>POST /api/devices</code>, <code>DELETE /api/devices/:id</code></td><td>Yes</td><td>Register or remove a phone's FCM token (rate-limited)</td></tr>
+</tbody></table>
+
+<h3>6.3 Call state machine</h3>
+<p>Client core drives every call through one state machine, shared by web and Android, so the security checks run identically on both platforms.</p>
+<figure>
+<svg width="100%" viewBox="0 0 700 150" style="max-height:36mm">
+  <defs><marker id="a3" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0d0d0d"/></marker></defs>
+  <g font-size="12" font-weight="700" text-anchor="middle">
+    <rect x="5" y="55" width="80" height="36" fill="#e6dfd4"/><text x="45" y="78">idle</text>
+    <rect x="135" y="10" width="95" height="36" fill="#f4f0ea" stroke="#0d0d0d"/><text x="182" y="33">calling</text>
+    <rect x="135" y="100" width="95" height="36" fill="#f4f0ea" stroke="#0d0d0d"/><text x="182" y="123">ringing</text>
+    <rect x="290" y="55" width="110" height="36" fill="#f4f0ea" stroke="#0d0d0d"/><text x="345" y="78">connecting</text>
+    <rect x="460" y="55" width="95" height="36" fill="#0d0d0d"/><text x="507" y="78" fill="#f4f0ea">in-call</text>
+    <rect x="610" y="55" width="85" height="36" fill="#e6dfd4"/><text x="652" y="78">ended</text>
+  </g>
+  <g stroke="#0d0d0d" stroke-width="1.6" fill="none" marker-end="url(#a3)">
+    <path d="M85 66 L133 33"/><path d="M85 80 L133 115"/><path d="M230 30 L288 66"/><path d="M230 118 L288 82"/><path d="M400 73 L458 73"/><path d="M555 73 L608 73"/>
+  </g>
+  <g font-size="9.5" fill="#5c564c"><text x="88" y="40">call</text><text x="80" y="112">incoming</text><text x="250" y="38">accepted</text><text x="252" y="118">accept</text><text x="404" y="66">DTLS ok</text><text x="560" y="66">hang up</text><text x="290" y="108">key check here: blocked → ended</text></g>
+</svg>
+<figcaption>Figure 2. Call states in <code>packages/client-core/src/call.ts</code>. The verified-key check runs when the remote description arrives, before the connection is made.</figcaption>
+</figure>
+
+<h3>6.4 Platform adapters</h3>
+<p>Client core never calls a browser or Android API directly. Each app injects a small platform object with WebRTC, storage, SHA-256 and certificate functions:</p>
+<table>
+<thead><tr><th style="width:22%">Function</th><th style="width:39%">Web (<code>web/src/platform.ts</code>)</th><th>Android (<code>mobile/src/platform.ts</code>)</th></tr></thead>
+<tbody>
+<tr><td>WebRTC</td><td>Browser <code>RTCPeerConnection</code></td><td>react-native-webrtc</td></tr>
+<tr><td>SHA-256</td><td><code>crypto.subtle.digest</code></td><td><code>expo-crypto</code></td></tr>
+<tr><td>Session storage</td><td><code>sessionStorage</code></td><td><code>expo-secure-store</code></td></tr>
+<tr><td>DTLS certificate</td><td><code>RTCPeerConnection.generateCertificate</code>, kept in IndexedDB</td><td><code>DtlsCertificates.kt</code>, kept in secure store</td></tr>
+<tr><td>Verified keys</td><td><code>localStorage</code></td><td><code>expo-secure-store</code></td></tr>
+</tbody></table>
+
+<h3>6.5 Android native module</h3>
+<p><code>mobile/modules/call-service</code> holds the Kotlin code that React Native cannot provide:</p>
+<ul>
+<li><code>CallForegroundService.kt</code>: a foreground service of type <i>microphone</i>, so the call keeps running with the app in the background (FR8).</li>
+<li><code>IncomingCallNotification.kt</code>: an Android <code>CallStyle</code> notification with Accept and Decline buttons, shown over the lock screen (FR9).</li>
+<li><code>IncomingCallActionReceiver.kt</code> and <code>DeclineCallTaskService.kt</code>: handle the two buttons, so Decline works without opening the app.</li>
+<li><code>CallSounds.kt</code>: the phone's ringtone and vibration, and the ringing tone for the caller.</li>
+<li><code>DtlsCertificates.kt</code>: generates and loads the long-lived ECDSA DTLS certificate (Section 9.3).</li>
+</ul>
+
+<h3>6.6 User interface</h3>
+<p>The web and Android apps share one minimal visual style. Figure 3 shows the main web screens, captured from the running application for this report.</p>
+<figure>
+<div class="grid2" style="align-items:start">
+  <img src="img/login.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+  <img src="img/contacts.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+</div>
+<div class="grid2" style="grid-template-columns:1fr 1fr 2fr;align-items:start;margin-top:3mm">
+  <img src="img/incoming_m.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+  <img src="img/call_code_m.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+  <img src="img/contacts_verified.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+</div>
+<figcaption>Figure 3. Top: login, with the closed, invite-only notice, and the contacts screen with the panels to add a contact and generate an invite code. Bottom, at phone size: the incoming-call screen and an active call showing the safety code; right: a verified contact with the Reset key button.</figcaption>
+</figure>
+</section>
+
+<!-- ================= 3 THREAT MODEL ================= -->
+<section class="chapter newpage">
+<h2><span class="n">7</span>Threat model</h2>
+<p>We wrote the threat model (<code>docs/threat-model.md</code>) before the code, so each design choice answers a named threat.</p>
+
+<h3>Assets</h3>
+<ol>
+<li><b>Call audio:</b> the most sensitive asset.</li>
+<li><b>Identity of the other person:</b> knowing you really talk to the right device.</li>
+<li><b>Account credentials:</b> passwords and session tokens.</li>
+<li><b>Server secrets:</b> the JWT signing key, the TURN password and the Firebase service-account key.</li>
+<li><b>Metadata:</b> who calls whom and when. This one we protect only partly (Chapter 18).</li>
+</ol>
+
+<h3>Adversaries</h3>
+<table>
+<thead><tr><th style="width:26%">Adversary</th><th style="width:37%">Can do</th><th>Our defence</th></tr></thead>
+<tbody>
+<tr><td>Passive network eavesdropper</td><td>Capture traffic on Wi-Fi, LAN or the internet</td><td>DTLS-SRTP for audio; TLS for signaling when deployed</td></tr>
+<tr><td>Hostile TURN operator</td><td>Read and forward every relayed packet</td><td>Relay only sees encrypted SRTP; keys never reach it</td></tr>
+<tr><td>Uninvited outsider</td><td>Try to sign up, guess passwords, call users</td><td>Invite codes, rate limits, authentication on every endpoint</td></tr>
+<tr><td>Malicious logged-in user</td><td>Send forged or malformed messages, join other calls</td><td>Schema validation, per-call participant checks</td></tr>
+<tr><td>Malicious or hacked signaling server</td><td>Swap DTLS fingerprints to sit in the middle</td><td>Safety code and verified keys (Chapter 9)</td></tr>
+<tr><td>Thief with a stolen database</td><td>Crack password hashes offline</td><td>Argon2id; audio is never stored</td></tr>
+</tbody></table>
+
+<h3>Trust boundaries</h3>
+<figure>
+<svg width="100%" viewBox="0 0 700 170" style="max-height:38mm">
+  <rect x="10" y="20" width="160" height="120" fill="none" stroke="#0d0d0d" stroke-width="2" stroke-dasharray="6 4"/><text x="90" y="40" text-anchor="middle" font-size="11" font-weight="700">Alice's device</text><text x="90" y="80" text-anchor="middle" font-size="10">trusted: keys,</text><text x="90" y="95" text-anchor="middle" font-size="10">safety code, mic</text>
+  <rect x="530" y="20" width="160" height="120" fill="none" stroke="#0d0d0d" stroke-width="2" stroke-dasharray="6 4"/><text x="610" y="40" text-anchor="middle" font-size="11" font-weight="700">Bob's device</text><text x="610" y="80" text-anchor="middle" font-size="10">trusted: keys,</text><text x="610" y="95" text-anchor="middle" font-size="10">safety code, mic</text>
+  <rect x="270" y="10" width="160" height="60" fill="#e6dfd4"/><text x="350" y="35" text-anchor="middle" font-size="11" font-weight="700">Signaling server</text><text x="350" y="52" text-anchor="middle" font-size="10">partly trusted: routes, sees metadata</text>
+  <rect x="270" y="95" width="160" height="60" fill="#e6dfd4"/><text x="350" y="120" text-anchor="middle" font-size="11" font-weight="700">TURN relay, network</text><text x="350" y="137" text-anchor="middle" font-size="10">untrusted: sees only ciphertext</text>
+  <line x1="170" y1="45" x2="270" y2="40" stroke="#0d0d0d" stroke-width="1.5"/><line x1="430" y1="40" x2="530" y2="45" stroke="#0d0d0d" stroke-width="1.5"/>
+  <line x1="170" y1="120" x2="270" y2="125" stroke="#0d0d0d" stroke-width="4"/><line x1="430" y1="125" x2="530" y2="120" stroke="#0d0d0d" stroke-width="4"/>
+</svg>
+<figcaption>Figure 4. Only the two devices hold the call keys. The server is trusted to route messages, not to keep the audio private.</figcaption>
+</figure>
+<p>The key idea is that <b>the server is not trusted with the content of a call</b>. Even if the server were taken over, it could not decrypt audio, and an attempt to place itself in the middle would show up as different safety codes on the two devices.</p>
+</section>
+
+<!-- ================= 4 AUDIO ================= -->
+<section class="chapter">
+<h2><span class="n">8</span>Call audio encryption (DTLS-SRTP)</h2>
+<p>Audio is encrypted with WebRTC's built-in DTLS-SRTP [5], [6], the same standard used by large calling services. It is mandatory in WebRTC [1] and cannot be turned off, so a call cannot accidentally run unencrypted.</p>
+
+<h3>How a call is set up and encrypted</h3>
+<figure>
+<svg width="100%" viewBox="0 0 700 330" style="max-height:68mm">
+  <defs><marker id="a2" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto"><path d="M0 0 10 5 0 10z" fill="#0d0d0d"/></marker></defs>
+  <g font-size="11" font-weight="700"><text x="80" y="18" text-anchor="middle">Alice</text><text x="350" y="18" text-anchor="middle">Server</text><text x="620" y="18" text-anchor="middle">Bob</text></g>
+  <g stroke="#8c867d" stroke-width="1.5"><line x1="80" y1="26" x2="80" y2="320"/><line x1="350" y1="26" x2="350" y2="320"/><line x1="620" y1="26" x2="620" y2="320"/></g>
+  <g stroke="#0d0d0d" stroke-width="1.6" marker-end="url(#a2)" fill="none">
+    <line x1="80" y1="45" x2="346" y2="45"/><line x1="350" y1="68" x2="616" y2="68"/><line x1="620" y1="91" x2="354" y2="91"/><line x1="350" y1="114" x2="84" y2="114"/>
+    <line x1="80" y1="140" x2="346" y2="140"/><line x1="350" y1="140" x2="616" y2="140" stroke-dasharray="4 3"/>
+    <line x1="620" y1="166" x2="354" y2="166"/><line x1="350" y1="166" x2="84" y2="166" stroke-dasharray="4 3"/>
+    <line x1="80" y1="192" x2="616" y2="192" stroke-dasharray="2 3"/>
+  </g>
+  <g font-size="10">
+    <text x="210" y="40" text-anchor="middle">auth (JWT), call-request</text><text x="485" y="63" text-anchor="middle">incoming-call</text><text x="485" y="86" text-anchor="middle">call-accept</text><text x="215" y="109" text-anchor="middle">call-accepted</text>
+    <text x="215" y="135" text-anchor="middle">offer: SDP with DTLS fingerprint A</text><text x="485" y="161" text-anchor="middle">answer: SDP with fingerprint B</text>
+    <text x="350" y="187" text-anchor="middle">ICE candidates: find a direct or relayed path</text>
+  </g>
+  <rect x="80" y="210" width="540" height="40" fill="#0d0d0d"/><text x="350" y="235" text-anchor="middle" fill="#f4f0ea" font-size="11" font-weight="700">DTLS handshake (ECDHE): each side checks the other's certificate against its fingerprint</text>
+  <rect x="80" y="262" width="540" height="40" fill="#e6dfd4"/><text x="350" y="287" text-anchor="middle" font-size="11" font-weight="700">SRTP: Opus audio encrypted and authenticated with the keys from DTLS</text>
+</svg>
+<figcaption>Figure 5. The server carries only the setup messages. The DTLS handshake and the audio go directly between the devices (or through TURN), never through the server.</figcaption>
+</figure>
+
+<h3>What each layer does</h3>
+<table>
+<thead><tr><th style="width:20%">Layer</th><th style="width:42%">What it does</th><th>Algorithm</th></tr></thead>
+<tbody>
+<tr><td>DTLS certificate</td><td>Each device has a key pair; its SHA-256 fingerprint goes in the SDP [5]</td><td>ECDSA P-256 (our certificates), SHA-256 fingerprint</td></tr>
+<tr><td>DTLS handshake</td><td>Agrees fresh keys for this call and proves each side owns its certificate</td><td>Ephemeral elliptic-curve Diffie-Hellman (ECDHE), DTLS 1.2 or newer</td></tr>
+<tr><td>SRTP</td><td>Encrypts and authenticates every audio packet</td><td>AES-based suites negotiated by WebRTC (AES-GCM or AES-CM with HMAC-SHA1)</td></tr>
+<tr><td>Codec</td><td>Compresses voice</td><td>Opus [14]</td></tr>
+</tbody></table>
+
+<h3>Properties</h3>
+<ul>
+<li><b>Confidentiality:</b> only the two devices have the SRTP keys. The server, the TURN relay and the network see only ciphertext.</li>
+<li><b>Integrity:</b> SRTP authenticates each packet, so altered or injected audio is dropped.</li>
+<li><b>Forward secrecy:</b> each call's keys come from a fresh ECDHE exchange. Stealing a device's long-lived certificate later does not decrypt calls recorded earlier, because the certificate only signs the handshake.</li>
+<li><b>No custom cryptography:</b> we only configure WebRTC. This follows the project rule "no custom crypto, ever", because home-made cryptography is a common cause of security failures.</li>
+</ul>
+<div class="box"><h4>Why a long-lived certificate does not weaken encryption</h4><p style="margin:0">Each device keeps one DTLS certificate for a year (Section 9.3) so that the safety code stays the same between calls. The certificate is only used to <i>authenticate</i> the handshake. The actual encryption keys still come from a new Diffie-Hellman exchange every call, so forward secrecy is unchanged.</p></div>
+</section>
+
+<!-- ================= 5 MITM ================= -->
+<section class="chapter">
+<h2><span class="n">9</span>Man-in-the-middle protection</h2>
+<h3>9.1 The problem</h3>
+<p>DTLS proves that each device owns the certificate whose fingerprint is in the SDP. But the SDP travels through our signaling server. A malicious or hacked server could replace both fingerprints with its own and run two separate DTLS connections, one with each user. Both handshakes would succeed and WebRTC would show no warning.</p>
+
+<h3>9.2 The safety code</h3>
+<p>During a call, both apps show a 20-digit code, for example <span class="code-sample">48213 90577 12046 66318</span>. The two users read it aloud. If the codes match, nobody is in the middle.</p>
+<h4>Algorithm (<code>packages/client-core/src/safety-code.ts</code>)</h4>
+<ol>
+<li>Collect every <code>a=fingerprint</code> line from the local SDP and from the remote SDP. Normalise each to lower-case algorithm and upper-case hex, remove duplicates and sort. This gives two fingerprint sets.</li>
+<li>Sort the two sets, so caller and callee hash them in the same order.</li>
+<li>Compute <code>SHA-256("securecall-safety-code-v1\n" + set1 + "\n" + set2)</code> with the platform's own implementation (<code>crypto.subtle</code> on web, <code>expo-crypto</code> on Android). The prefix keeps this hash separate from any other use.</li>
+<li>Take four groups of 10 hex characters, read each as a number, reduce it modulo 100000 and pad it to 5 digits.</li>
+</ol>
+<p>Without an attacker, both devices hash the same two real fingerprints and get the same code. With an attacker, Alice hashes her key with the attacker's key and Bob hashes his key with a different attacker key, so the codes differ. We ran this with random keys (Chapter 17):</p>
+<table>
+<thead><tr><th style="width:30%">Situation</th><th>Alice sees</th><th>Bob sees</th></tr></thead>
+<tbody>
+<tr><td>No attacker</td><td><code>38876 76430 38362 07816</code></td><td><code>38876 76430 38362 07816</code></td></tr>
+<tr><td>Server in the middle</td><td><code>14158 72948 95514 40692</code></td><td><code>97705 19262 52815 21100</code></td></tr>
+</tbody></table>
+<p>The code is computed on each device and is <b>never sent</b> over the network. If a later offer or answer in the same call carries different fingerprints, the app refuses it and ends the call, so the server cannot swap keys after the users have compared codes.</p>
+
+<h3>9.3 Verified keys: from detection to prevention</h3>
+<p>After comparing the code aloud, either user can press <b>Codes match</b>. The app then saves that contact's fingerprint set on this device only (web: <code>localStorage</code>; Android: <code>expo-secure-store</code>), separately for each logged-in user.</p>
+<p>On every later call with that contact, the key in the first offer or answer is checked <b>before</b> it is given to WebRTC. If it is not a saved key, the call ends immediately with "Call blocked: … security key is not the one you verified". No DTLS connection is made to the unknown key and no audio flows. For verified contacts this turns detection into prevention.</p>
+<p>To keep keys stable, each device keeps one long-lived certificate per logged-in user: ECDSA P-256, valid for one year and renewed 7 days before expiry.</p>
+<ul>
+<li><b>Web:</b> an <code>RTCCertificate</code> stored in IndexedDB. The browser does not let JavaScript read its private key.</li>
+<li><b>Android:</b> generated with WebRTC's <code>RtcCertificatePem</code> in our native module, stored in <code>expo-secure-store</code> (Android Keystore) and loaded into react-native-webrtc at start-up.</li>
+</ul>
+<p>A contact who reinstalls the app, clears site data or switches device gets a new key, and calls are blocked until the user presses <b>Reset key</b> and compares codes again. The app cannot tell a new phone from an attack, so this decision is left to the users.</p>
+
+
+<figure>
+<img src="img/call_code.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+<div class="grid2" style="grid-template-columns:1fr 1fr;margin-top:3mm">
+  <img src="img/call_verified.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+  <img src="img/blocked.jpg" style="width:100%;border:0.3mm solid #cfc9bf">
+</div>
+<figcaption>Figure 6. A real call captured for this report. Top: Alice sees the code <code>73521 52913 37366 21256</code>, and Bob's phone-sized screen showed the same code. Bottom left: after "Codes match", later calls show "Verified by you". Bottom right: Bob's key changed (new browser profile), so Alice's app blocks the call before it connects.</figcaption>
+</figure>
+
+<h3>9.4 Limits of this protection</h3>
+<ul>
+<li>It only works if people actually compare the code by voice. Pressing "Codes match" without checking gives no protection.</li>
+<li>A first call, or a call after "Reset key", is only protected by detection, not prevention.</li>
+<li>The web app's JavaScript is served by the same server. A malicious operator could serve modified code that shows a fake code. The Android app is safer here because it is installed separately.</li>
+<li>On a plain <code>http://</code> LAN address the browser hides <code>crypto.subtle</code>, so the web app shows "Safety code unavailable".</li>
+</ul>
+</section>
+
+<!-- ================= 6 ACCOUNTS ================= -->
+<section class="chapter">
+<h2><span class="n">10</span>Accounts, passwords and sessions</h2>
+<h3>10.1 Invite-only registration</h3>
+<ul>
+<li>Registering requires an invite code. Codes are <code>sc_inv_</code> followed by 12 random bytes (96 bits) from Node's <code>crypto.randomBytes</code>, far too many to guess.</li>
+<li>A code works once. The check and the "mark as used" step run in one database transaction, so two people cannot use the same code at the same moment.</li>
+<li>Each user can have at most 5 unused codes, which limits how fast the network can grow from one account.</li>
+<li>Usernames must be 3 to 32 characters (letters, digits, <code>_</code> and <code>-</code>); passwords must be at least 8 characters.</li>
+</ul>
+
+<h3>10.2 Password storage: Argon2id</h3>
+<p>Passwords are hashed with <b>Argon2id</b> [8], the winner of the Password Hashing Competition and the variant recommended by OWASP [17]. We confirmed the stored parameters by reading a real hash:</p>
+<div class="box"><code style="background:none;font-size:10pt">$argon2id$v=19$m=65536,t=3,p=4$&lt;random salt&gt;$&lt;hash&gt;</code>
+<table style="margin:2mm 0 0"><tbody>
+<tr><td style="width:30%"><b>m=65536</b></td><td>64 MB of memory per guess, which makes GPU and ASIC cracking expensive</td></tr>
+<tr><td><b>t=3</b></td><td>3 passes over that memory</td></tr>
+<tr><td><b>p=4</b></td><td>4 parallel lanes</td></tr>
+<tr><td><b>salt</b></td><td>random for every password, so identical passwords give different hashes</td></tr>
+</tbody></table></div>
+<p>The plain password is never stored or logged. Verification errors are treated as a failed login.</p>
+
+<h3>10.3 Login and rate limiting</h3>
+<p>Login and registration allow <b>10 attempts per minute per IP address</b> (configurable). We measured attempts 11 and 12 being refused with HTTP 429. Wrong username and wrong password return the same message, "Invalid username or password".</p>
+
+<h3>10.4 Session tokens (JWT)</h3>
+<p>Sessions use JSON Web Tokens [9] signed with HMAC-SHA256.</p>
+<table>
+<thead><tr><th style="width:30%">Property</th><th>Value</th></tr></thead>
+<tbody>
+<tr><td>Algorithm</td><td>HS256 (HMAC with SHA-256), measured</td></tr>
+<tr><td>Contents</td><td><code>userId</code>, <code>username</code>, issued-at and expiry only; no secrets</td></tr>
+<tr><td>Lifetime</td><td>24 hours in the team's configuration (<code>JWT_EXPIRES_IN=24h</code>); 1 hour if not set</td></tr>
+<tr><td>Signing key</td><td><code>JWT_SECRET</code>; the server refuses to start if it is missing, under 32 characters or the public placeholder from <code>.env.example</code></td></tr>
+<tr><td>Where it is used</td><td><code>Authorization: Bearer</code> header for REST; first message on the WebSocket</td></tr>
+<tr><td>Where it is kept</td><td>Web: <code>sessionStorage</code> (per tab, cleared when the tab closes). Android: <code>expo-secure-store</code></td></tr>
+</tbody></table>
+<p>We tested five kinds of forged token. All were rejected with HTTP 401: a token signed with the wrong key, an unsigned token (<code>alg: none</code>), an expired token, a token whose payload was edited to claim another user, and no token at all.</p>
+</section>
+
+<!-- ================= 7 SIGNALING ================= -->
+<section class="chapter">
+<h2><span class="n">11</span>Signaling server security</h2>
+<p>The signaling server is the most exposed part, because every logged-in user talks to it over a long-lived WebSocket. These are its defences; "measured" marks results confirmed by our probe (Chapter 17):</p>
+<table>
+<thead><tr><th style="width:28%">Control</th><th>How it works</th></tr></thead>
+<tbody>
+<tr><td>Authenticate first</td><td>The first message must be <code>auth</code> with a valid JWT. Anything else closes the socket (code 4002, measured). No <code>auth</code> within 5 seconds closes it with <code>AUTH_TIMEOUT</code>.</td></tr>
+<tr><td>User must exist</td><td>A correctly signed token for a deleted or unknown user is refused with <code>USER_NOT_FOUND</code> (measured).</td></tr>
+<tr><td>Schema validation</td><td>Every frame is parsed against the shared zod schema. Call IDs and user IDs must be UUIDs. Bad JSON or bad fields return <code>BAD_REQUEST</code> without crashing the connection (measured). Unknown extra fields are stripped.</td></tr>
+<tr><td>Only the two callers</td><td>Only the callee may accept or reject; only the caller or callee may send <code>offer</code>, <code>answer</code>, <code>ice-candidate</code> or <code>hangup</code>. A third logged-in user who tried to accept or inject an offer was refused with <code>UNAUTHORIZED</code>/<code>INVALID_STATE</code>, and nothing reached the caller (measured).</td></tr>
+<tr><td>No self-calls, no call waiting</td><td>Calling yourself is refused. A user already in a call is reported as <code>busy</code> without being disturbed.</td></tr>
+<tr><td>Ring timeout</td><td>An unanswered call is cleared after 45 seconds and both sides are told.</td></tr>
+<tr><td>Heartbeat</td><td>A ping every 15 seconds; a socket that misses one is dropped, so dead phones stop counting as online.</td></tr>
+<tr><td>Safe reconnect</td><td>When a user's new connection replaces an old one, only the socket that is still registered may clean up, so a late close cannot end the new session's call.</td></tr>
+<tr><td>Push abuse limits</td><td>At most 5 push-triggering calls per caller per minute, and one per callee every 30 seconds (Chapter 13).</td></tr>
+</tbody></table>
+<div class="box"><h4>Why the server never decides on encryption</h4><p style="margin:0">The server forwards SDP offers and answers as opaque text. It does not generate keys, does not see the SRTP keys and cannot turn encryption off. Its only security-relevant power, swapping fingerprints, is what the safety code is designed to catch.</p></div>
+</section>
+
+<!-- ================= 8 NAT ================= -->
+<section class="chapter">
+<h2><span class="n">12</span>NAT traversal (STUN and TURN)</h2>
+<p>Devices behind routers often cannot reach each other directly. We use a local <b>coturn</b> server for both jobs:</p>
+<ul>
+<li><b>STUN</b> tells a device its public address so the two devices can try a direct connection.</li>
+<li><b>TURN</b> [13] relays the packets when no direct path works, and ICE [10] picks the best path.</li>
+</ul>
+<h3>Security properties</h3>
+<ul>
+<li><b>The relay cannot listen.</b> TURN forwards SRTP packets that are already encrypted end to end. It never takes part in the DTLS handshake, so it never has the keys.</li>
+<li><b>TURN credentials are only for members.</b> <code>GET /api/ice-config</code>, which returns the TURN username and password, requires a valid login (an anonymous request got HTTP 401). This stops outsiders from using our relay for free.</li>
+<li><b>Configuration is validated.</b> The server refuses to start with TURN URLs but no credentials, and checks that every URL starts with <code>stun:</code>/<code>stuns:</code> or <code>turn:</code>/<code>turns:</code>.</li>
+<li><b>Relay-only mode.</b> Client core supports <code>iceTransportPolicy: "relay"</code>, which forces every call through TURN. This hides each user's IP address from the other, at the cost of some latency.</li>
+</ul>
+<p class="muted">Limitation: TURN uses one static, long-term username and password shared by all users (labelled dev-only). Production should use short-lived, per-user TURN credentials (Finding F8).</p>
+</section>
+
+<!-- ================= 9 PUSH ================= -->
+<section class="chapter">
+<h2><span class="n">13</span>Push notifications</h2>
+<p>When someone calls a phone whose app is closed, the server asks Firebase Cloud Messaging (FCM) to wake it. The phone shows a ringing CallStyle notification with Accept and Decline.</p>
+<h3>Security design</h3>
+<table>
+<thead><tr><th style="width:28%">Control</th><th>Detail</th></tr></thead>
+<tbody>
+<tr><td>Minimal payload</td><td>Data-only message with the call ID, caller's user ID, caller's username and time sent. No audio, keys or tokens.</td></tr>
+<tr><td>Validated on the phone</td><td>The payload is checked with the shared <code>IncomingCallPushSchema</code>; invalid pushes, or pushes older than 45 seconds, are ignored.</td></tr>
+<tr><td>Short lifetime</td><td>FCM time-to-live equals the ring timeout (45 s), so a late push is dropped instead of ringing for a finished call.</td></tr>
+<tr><td>Anti-spam limits</td><td>5 push-triggering calls per caller per minute, one per caller and callee pair every 30 s. Over the limit, the caller gets <code>RATE_LIMITED</code> and no push is sent.</td></tr>
+<tr><td>Device registration</td><td>Requires login and is rate-limited. A token registered again moves to the current user, so a phone never gets calls for an account that logged out of it.</td></tr>
+<tr><td>No probing</td><td>Deleting a device that does not exist and one that belongs to someone else both return 404, so device IDs cannot be probed.</td></tr>
+<tr><td>Server credential</td><td>The server signs its own OAuth JWT with the Firebase service-account key; no Firebase SDK and no new dependency. The key file is ignored by git (<code>*service-account*.json</code>, <code>*firebase-adminsdk*.json</code>, <code>secrets/</code>).</td></tr>
+<tr><td>Dead tokens</td><td>A token is deleted only when FCM says it is dead (<code>UNREGISTERED</code>), not on every error.</td></tr>
+</tbody></table>
+<h3>Privacy cost</h3>
+<p>Push payloads are not end-to-end encrypted. Google can see that a push was sent to a device, when, and the caller's name and ID. On a locked phone the caller's name is shown on the lock screen while it rings, like a normal phone call. Accepting opens the app for that call only; it does not unlock the phone.</p>
+</section>
+
+<!-- ================= 10 SECRETS ================= -->
+<section class="chapter">
+<h2><span class="n">14</span>Secrets, configuration and storage on devices</h2>
+<h3>14.1 Server secrets</h3>
+<ul>
+<li>Every environment variable is validated with zod at start-up; a bad value stops the server with a clear message.</li>
+<li><code>JWT_SECRET</code> must be at least 32 characters and must not be a known placeholder. The server never reads <code>.env.example</code>, so it cannot accidentally run with a public secret.</li>
+<li>The server listens on <code>127.0.0.1</code> by default. Opening it to the LAN (<code>HOST=0.0.0.0</code>) is a deliberate choice.</li>
+<li><code>.gitignore</code> excludes <code>.env</code>, <code>*.pem</code>, <code>*.key</code>, Firebase and service-account keys, <code>secrets/</code> and database files. Only <code>.env.example</code> with placeholder values is committed.</li>
+<li>Tests never read the developer's real <code>.env</code> or Firebase key, and use a fake push sender with the network blocked.</li>
+</ul>
+
+<h3>14.2 What each device stores</h3>
+<table>
+<thead><tr><th style="width:24%">Data</th><th style="width:38%">Web</th><th>Android</th></tr></thead>
+<tbody>
+<tr><td>Session token</td><td><code>sessionStorage</code>, per tab, gone when the tab closes</td><td><code>expo-secure-store</code> (Android Keystore)</td></tr>
+<tr><td>DTLS certificate</td><td>IndexedDB <code>RTCCertificate</code>; private key not readable by JavaScript</td><td><code>expo-secure-store</code>; loaded by our native module</td></tr>
+<tr><td>Verified contact keys</td><td><code>localStorage</code>, per logged-in user</td><td><code>expo-secure-store</code>, per logged-in user</td></tr>
+<tr><td>Server address</td><td>Same origin as the page</td><td><code>expo-secure-store</code></td></tr>
+</tbody></table>
+<p>Verified keys are public fingerprints, not secrets: storing them in <code>localStorage</code> does not leak anything, but anyone with access to the browser profile could edit them.</p>
+
+<h3>14.3 Transport security</h3>
+<ul>
+<li><b>Deployed:</b> REST and signaling are meant to run behind HTTPS and WSS, which encrypts tokens, SDP and metadata in transit.</li>
+<li><b>Local development:</b> plain <code>http://</code> and <code>ws://</code>. On a shared LAN, anyone capturing packets could read tokens and call metadata. Audio stays encrypted either way.</li>
+<li><b>Android:</b> cleartext <code>http://</code>/<code>ws://</code> is allowed in <i>debug</i> builds only, by a config plugin. Release builds block it.</li>
+</ul>
+</section>
+
+<!-- ================= 11 PROCESS ================= -->
+<section class="chapter">
+<h2><span class="n">15</span>Secure development process</h2>
+<p>Security came from how we worked as well as from the code:</p>
+<table>
+<thead><tr><th style="width:30%">Practice</th><th>How we applied it</th></tr></thead>
+<tbody>
+<tr><td>Threat model first</td><td><code>docs/threat-model.md</code> was written before the code and is updated with each feature. It states honestly what is not protected.</td></tr>
+<tr><td>Protocol first</td><td><code>docs/protocol.md</code> defines every message; the code must match it and validate it with the shared schema.</td></tr>
+<tr><td>No custom cryptography</td><td>Only WebRTC, Argon2id, HMAC-SHA256 and the platform's SHA-256.</td></tr>
+<tr><td>Validate every boundary</td><td>WebSocket messages, REST bodies, push payloads and environment variables are all checked with zod.</td></tr>
+<tr><td>No new dependencies without asking</td><td>A smaller dependency tree means less supply-chain risk. FCM was integrated without the Firebase SDK.</td></tr>
+<tr><td>Code review</td><td>No pushes to <code>main</code>; every change goes through a pull request with at least one approving review from another member. <code>CODEOWNERS</code> assigns reviewers per folder. Changes to the shared schemas or protocol need all four members.</td></tr>
+<tr><td>Continuous integration</td><td>GitHub Actions runs type-checking and every test on each pull request and push to <code>main</code>.</td></tr>
+<tr><td>Internal security review</td><td>One team review found and fixed issues such as a server that started with a public JWT secret, unlimited push spam, and a reconnect bug that ended calls (<code>docs/person1-fixes.md</code>).</td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 12 ALGORITHMS ================= -->
+<section class="chapter">
+<h2><span class="n">16</span>Cryptographic algorithms summary</h2>
+<p>All algorithms are standard and come from trusted libraries or the platform. None was designed or implemented by us.</p>
+<table>
+<thead><tr><th style="width:22%">Purpose</th><th style="width:26%">Algorithm</th><th style="width:24%">Provided by</th><th>Protects against</th></tr></thead>
+<tbody>
+<tr><td>Audio key agreement</td><td>DTLS (1.2 or newer) with ECDHE</td><td>WebRTC (browser, libwebrtc)</td><td>Eavesdropping; gives forward secrecy</td></tr>
+<tr><td>Device identity</td><td>ECDSA P-256 certificate, SHA-256 fingerprint</td><td>WebRTC</td><td>Impersonating a device</td></tr>
+<tr><td>Audio encryption</td><td>SRTP with AES (GCM or CM + HMAC-SHA1)</td><td>WebRTC</td><td>Listening to and altering audio</td></tr>
+<tr><td>Safety code</td><td>SHA-256 over sorted fingerprints, domain-separated</td><td><code>crypto.subtle</code>, <code>expo-crypto</code></td><td>Server man-in-the-middle</td></tr>
+<tr><td>Password hashing</td><td>Argon2id, m=64 MB, t=3, p=4, random salt</td><td><code>argon2</code> library</td><td>Offline cracking after a database leak</td></tr>
+<tr><td>Session tokens</td><td>JWT, HMAC-SHA256 (HS256)</td><td><code>@fastify/jwt</code>, <code>jsonwebtoken</code></td><td>Forged or edited logins</td></tr>
+<tr><td>Invite codes, IDs</td><td>CSPRNG: 96-bit codes, UUID v4</td><td>Node.js <code>crypto</code></td><td>Guessing codes or IDs</td></tr>
+<tr><td>Push authentication</td><td>RS256-signed JWT for Google OAuth</td><td><code>jsonwebtoken</code></td><td>Anyone else sending pushes as us</td></tr>
+<tr><td>Transport (deployed)</td><td>TLS (HTTPS/WSS)</td><td>Reverse proxy</td><td>Eavesdropping on signaling</td></tr>
+<tr><td>Phone key storage</td><td>Android Keystore-backed encryption</td><td><code>expo-secure-store</code></td><td>Other apps reading tokens and keys</td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 13 VERIFICATION ================= -->
+<section class="chapter newpage">
+<h2><span class="n">17</span>Verification and testing</h2>
+<h3>17.1 Automated tests</h3>
+<p>We ran every test suite on the code in <code>main</code> on 22 December 2026. All passed.</p>
+<table>
+<thead><tr><th style="width:30%">Package</th><th style="width:15%">Tests</th><th>Security-relevant coverage</th></tr></thead>
+<tbody>
+<tr><td>server</td><td>106</td><td>Registration, login, invites, rate limits, JWT checks, signaling permissions, busy and timeout rules, push limits, config validation</td></tr>
+<tr><td>packages/shared</td><td>61</td><td>Every message and REST schema accepts valid input and rejects invalid input</td></tr>
+<tr><td>packages/client-core</td><td>87</td><td>Call state machine, safety code, verified-key blocking, fingerprint changes mid-call, push payload parsing</td></tr>
+<tr><td>web</td><td>16</td><td>Storage, certificate handling, SHA-256, signaling address, ICE configuration</td></tr>
+<tr><td>mobile</td><td>0</td><td>No automated tests; the app was tested by hand on real phones</td></tr>
+<tr><td><b>Total</b></td><td><b>270</b></td><td>All passing</td></tr>
+</tbody></table>
+
+<h3>17.2 Attack probe</h3>
+<p>We also wrote a probe that starts a fresh server in memory with a random 64-character secret and attacks it the way an outsider or a malicious user would. These are its results:</p>
+<table>
+<thead><tr><th style="width:52%">Check</th><th style="width:28%">Result</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Register with an already used invite code</td><td>400 refused</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Register with a made-up invite code</td><td>400 refused</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Plain password anywhere in the database</td><td>Not found</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Password hash format</td><td>Argon2id, m=65536, t=3, p=4</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Token algorithm and lifetime</td><td>HS256, 24 hours</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Request with no token</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Token signed with the wrong key</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Unsigned token (<code>alg: none</code>)</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Expired token</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Token edited to claim another user</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>TURN credentials without logging in</td><td>401</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Extra field in a request body (<code>isAdmin</code>)</td><td>Ignored (stripped)</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>SQL-injection-style username</td><td>Treated as text, 404</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Login attempts 11 and 12 in one minute</td><td>429 refused</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>WebSocket call before logging in</td><td>Socket closed (4002)</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>WebSocket with a valid token for a non-existent user</td><td><code>USER_NOT_FOUND</code></td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Third user accepts or injects an offer into someone else's call</td><td>Refused, nothing delivered</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Call yourself</td><td><code>BAD_REQUEST</code></td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Malformed JSON and invalid fields</td><td><code>BAD_REQUEST</code>, connection kept</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Safety code, no attacker</td><td>Codes match</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Safety code, server swaps keys</td><td>Codes differ</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Valid login and call setup</td><td>Works</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Bob receives Alice's incoming call</td><td>Delivered</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Login time, real user vs unknown user</td><td>58 ms vs 1 ms</td><td><span class="tag med">FINDING F1</span></td></tr>
+<tr><td>Request from a foreign website (CORS)</td><td>Allowed</td><td><span class="tag med">FINDING F2</span></td></tr>
+<tr><td>Browser security headers (CSP, HSTS, X-Frame-Options)</td><td>None sent</td><td><span class="tag med">FINDING F3</span></td></tr>
+<tr><td>20 MB WebSocket message</td><td>Accepted</td><td><span class="tag med">FINDING F4</span></td></tr>
+</tbody></table>
+<p class="muted small">Not tested by the probe: real network captures, coturn under load, and real Firebase delivery. Calls on real devices are covered in Section 17.4.</p>
+
+<h3>17.3 Browser end-to-end test</h3>
+<p>To test the safety code in a real call, not only in unit tests, we drove two separate Chrome profiles with a fake microphone against a local server and the web app. Each profile has its own DTLS certificate, just like two real devices.</p>
+<table>
+<thead><tr><th style="width:52%">Step</th><th style="width:28%">Result</th><th>Verdict</th></tr></thead>
+<tbody>
+<tr><td>Alice calls Bob, Bob accepts, call connects</td><td>Connected, encrypted Opus audio</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Safety code on both sides</td><td>Both <code>73521 52913 37366 21256</code></td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Alice presses "Codes match"</td><td>"Verified by you"; contact shows ✓ Verified and Reset key</td><td><span class="tag ok">PASS</span></td></tr>
+<tr><td>Bob returns with a new key (fresh profile) and Alice calls</td><td>"Call blocked: bob's security key is not the one you verified"</td><td><span class="tag ok">PASS</span></td></tr>
+</tbody></table>
+
+<h3>17.4 Manual device tests</h3>
+<p>The team tested calls by hand on real Android phones and laptops on one local network.</p>
+<table>
+<thead><tr><th style="width:52%">Scenario</th><th style="width:28%">Result</th><th>Requirement</th></tr></thead>
+<tbody>
+<tr><td>Web → Android and Android → web</td><td>Calls connect, both directions</td><td>FR5</td></tr>
+<tr><td>Android → Android</td><td>Calls connect</td><td>FR5</td></tr>
+<tr><td>Accept and hang up</td><td>Work on both platforms</td><td>FR6, FR7</td></tr>
+</tbody></table>
+<p class="muted small">Not yet verified for this report: incoming-call push delivered through real Firebase to a closed app, and calls relayed through coturn across different networks.</p>
+
+<h3>17.5 Security requirements traceability</h3>
+<table>
+<thead><tr><th style="width:8%">ID</th><th style="width:40%">Main controls</th><th style="width:38%">Evidence</th><th>Status</th></tr></thead>
+<tbody>
+<tr><td>SR1</td><td>DTLS-SRTP (Ch. 8), TURN sees ciphertext only (Ch. 12)</td><td>WebRTC standard [3]; encrypted calls in 17.3 and 17.4</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR2</td><td>SRTP packet authentication</td><td>WebRTC standard [4]</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR3</td><td>Fresh ECDHE per call; certificate only signs</td><td>DTLS design [5], [7]</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR4</td><td>Safety code, verified keys, mid-call fingerprint check (Ch. 9)</td><td>Probe: codes differ under MITM; 17.3: changed key blocked; client-core tests</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR5</td><td>Argon2id, 64 MB, t=3, p=4 (Ch. 10)</td><td>Hash read from the database; no plain password</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR6</td><td>96-bit single-use invite codes</td><td>Probe: used and fake codes refused</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR7</td><td>10 attempts per minute per IP</td><td>Probe: attempts 11 and 12 refused</td><td><span class="tag med">PARTLY</span> F1</td></tr>
+<tr><td>SR8</td><td>HS256 JWT, expiry, strong secret</td><td>Probe: 5 forged token types refused</td><td><span class="tag med">PARTLY</span> F5</td></tr>
+<tr><td>SR9</td><td>Participant checks on every call message (Ch. 11)</td><td>Probe: outsider refused</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR10</td><td>zod schemas on every boundary</td><td>61 schema tests; probe: malformed input refused</td><td><span class="tag med">PARTLY</span> F4</td></tr>
+<tr><td>SR11</td><td>.gitignore, start-up checks of JWT_SECRET (Ch. 14)</td><td>Server tests; repository contents</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR12</td><td>Minimal data-only push, rate limits (Ch. 13)</td><td>Server push tests</td><td><span class="tag ok">MET</span></td></tr>
+<tr><td>SR13</td><td><code>docs/threat-model.md</code>, Chapter 18</td><td>This report</td><td><span class="tag ok">MET</span></td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 14 LIMITS ================= -->
+<section class="chapter">
+<h2><span class="n">18</span>Known limitations</h2>
+<p>These are deliberate limits of the design, also stated in the threat model. They are not bugs, but users should know them.</p>
+<table>
+<thead><tr><th style="width:26%">Limitation</th><th>What it means</th></tr></thead>
+<tbody>
+<tr><td>Not anonymous</td><td>The server knows usernames, IP addresses, connection times, and who called whom, when, and whether it was answered. The operator could log this.</td></tr>
+<tr><td>Plain signaling in development</td><td>Local runs use <code>ws://</code>; tokens and call metadata can be captured on a shared network. Audio stays encrypted.</td></tr>
+<tr><td>Google sees push metadata</td><td>Push payloads are not end-to-end encrypted; Google sees the caller's name and ID and the time.</td></tr>
+<tr><td>Lock screen</td><td>The caller's name is visible on a locked phone while it rings, and anyone holding it can press Decline.</td></tr>
+<tr><td>IP addresses between callers</td><td>A direct call reveals each user's IP address to the other. Relay-only mode hides it.</td></tr>
+<tr><td>Traffic analysis</td><td>An observer can see packet sizes and timing, and so guess when someone is speaking, even though the content is encrypted.</td></tr>
+<tr><td>Compromised devices</td><td>Malware, a hostile browser extension or a hacked operating system on either phone or computer can record the call. No app can prevent this.</td></tr>
+<tr><td>Trust in the web client</td><td>The web app's code comes from the server; a malicious operator could serve modified code.</td></tr>
+<tr><td>Denial of service</td><td>No protection against large distributed attacks, TURN bandwidth exhaustion or flooding by logged-in users beyond the limits described.</td></tr>
+<tr><td>Safety code needs people</td><td>Protection depends on users comparing the code aloud; "Reset key" can be misused if pressed without comparing.</td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 15 FINDINGS ================= -->
+<section class="chapter newpage">
+<h2><span class="n">19</span>Findings and recommendations</h2>
+<p>These weaknesses were found by our own probe and code review for this report. <b>None of them exposes call audio.</b> Severity is our own rating for a deployed system.</p>
+<table>
+<thead><tr><th style="width:7%">ID</th><th style="width:50%">Finding</th><th style="width:14%">Severity</th><th>Effort</th></tr></thead>
+<tbody>
+<tr><td>F1</td><td>Usernames can be discovered through login timing and messages</td><td><span class="tag med">MEDIUM</span></td><td>Small</td></tr>
+<tr><td>F2</td><td>The server accepts cross-origin requests from any website</td><td><span class="tag med">MEDIUM</span></td><td>Small</td></tr>
+<tr><td>F3</td><td>No Content Security Policy or other browser security headers</td><td><span class="tag med">MEDIUM</span></td><td>Small</td></tr>
+<tr><td>F4</td><td>No size limit on WebSocket messages (20 MB accepted)</td><td><span class="tag med">MEDIUM</span></td><td>Small</td></tr>
+<tr><td>F5</td><td>Tokens cannot be revoked; logout only forgets the token on the device</td><td><span class="tag low">LOW</span></td><td>Medium</td></tr>
+<tr><td>F6</td><td>Logging in twice as the same user makes the two sessions push each other off, and calls get stuck</td><td><span class="tag low">LOW</span></td><td>Small</td></tr>
+<tr><td>F7</td><td>Some actions have no rate limit (adding contacts, signaling messages)</td><td><span class="tag low">LOW</span></td><td>Small</td></tr>
+<tr><td>F8</td><td>One static TURN password shared by everyone</td><td><span class="tag low">LOW</span></td><td>Medium</td></tr>
+</tbody></table>
+
+<div class="finding"><h4>F1 · Username discovery <span class="tag med">MEDIUM</span></h4>
+<p><b>What we saw:</b> a login for a real username with a wrong password took about 58 ms, while an unknown username took about 1 ms, because the server skips Argon2 when the user does not exist. Adding an unknown contact also returns "User not found". An attacker can therefore check which usernames exist.</p>
+<p><b>Fix:</b> when the user is not found, still verify the password against a fixed dummy Argon2id hash so both cases take the same time. Rate-limit contact lookups (F7).</p></div>
+
+<div class="finding"><h4>F2 · Any website may call the API <span class="tag med">MEDIUM</span></h4>
+<p><b>What we saw:</b> CORS is configured with <code>origin: true, credentials: true</code>, so the server answered a preflight from <code>https://evil.example</code> with permission. Because tokens are sent in a header and not as cookies, a foreign site cannot use a victim's session by itself, which keeps the impact limited.</p>
+<p><b>Fix:</b> allow only the web app's own origin, set from an environment variable, and drop <code>credentials: true</code>, which is not needed.</p></div>
+
+<div class="finding"><h4>F3 · No browser security headers <span class="tag med">MEDIUM</span></h4>
+<p><b>What we saw:</b> no <code>Content-Security-Policy</code>, <code>Strict-Transport-Security</code> or <code>X-Frame-Options</code>. The web app keeps its token in <code>sessionStorage</code>, which JavaScript can read, so any cross-site scripting bug could steal it. The app already inserts user names with <code>textContent</code> rather than HTML, which avoids the most common cause.</p>
+<p><b>Fix:</b> serve the web app with a strict CSP (<code>default-src 'self'</code>, <code>connect-src 'self'</code>), HSTS when on HTTPS, <code>X-Frame-Options: DENY</code> and <code>Referrer-Policy: no-referrer</code>.</p></div>
+
+<div class="finding"><h4>F4 · Unlimited WebSocket message size <span class="tag med">MEDIUM</span></h4>
+<p><b>What we saw:</b> the server accepted and parsed a 20 MB message from a logged-in user. The <code>ws</code> library's default limit is 100 MB, and SDP fields have no maximum length. A few users could use a lot of memory and CPU.</p>
+<p><b>Fix:</b> set <code>maxPayload</code> to about 64 KB on the <code>WebSocketServer</code>, and add <code>.max()</code> limits to the SDP and ICE candidate schemas. This needs agreement from all four members, because it changes <code>packages/shared</code>.</p></div>
+
+<div class="finding"><h4>F5 · Tokens cannot be revoked <span class="tag low">LOW</span></h4>
+<p><b>What we saw:</b> a token stays valid for its full 24 hours even after logout or a password change, because the server keeps no list of active sessions.</p>
+<p><b>Fix:</b> shorten the lifetime (for example 1 hour) and add refresh tokens, or store a per-user "token version" checked on each request so logout and password changes invalidate old tokens.</p></div>
+
+<div class="finding"><h4>F6 · Two sessions for one user fight each other <span class="tag low">LOW</span></h4>
+<p><b>What we saw:</b> during our live demo, the same user was logged in twice. The server replaces the older connection (close code 4000), the older page reconnects a second later and replaces the newer one, and so on: we counted 13 reconnections in 10 seconds. Call messages then reach the wrong session and the call hangs on "Calling…" and "Connecting…". This affects availability, not confidentiality.</p>
+<p><b>Fix:</b> in client core, stop reconnecting after close code 4000 and show "You're signed in somewhere else" with a button to take over.</p></div>
+
+<div class="finding"><h4>F7 · Missing rate limits <span class="tag low">LOW</span></h4>
+<p><b>What we saw:</b> only login, registration and device registration are rate-limited. Adding contacts, creating invites (capped at 5 unused) and signaling messages are not. Any user can also call any other user; there is no contacts-only rule.</p>
+<p><b>Fix:</b> add per-user limits to <code>POST /api/contacts</code> and to call requests, and consider allowing calls only between mutual contacts.</p></div>
+
+<div class="finding"><h4>F8 · Static TURN password <span class="tag low">LOW</span></h4>
+<p><b>What we saw:</b> every logged-in user receives the same long-term TURN username and password, labelled dev-only. Anyone who once had an account could keep using the relay.</p>
+<p><b>Fix:</b> use coturn's time-limited REST credentials (<code>use-auth-secret</code>): the server issues a username with an expiry time and an HMAC password for each user.</p></div>
+</section>
+
+
+<!-- ================= 20 PROJECT MANAGEMENT ================= -->
+<section class="chapter newpage">
+<h2><span class="n">20</span>Project management</h2>
+<h3>20.1 Timeline</h3>
+<figure>
+<svg width="100%" viewBox="0 0 700 120" style="max-height:30mm">
+  <line x1="20" y1="50" x2="680" y2="50" stroke="#0d0d0d" stroke-width="3"/>
+  <g font-size="10.5" text-anchor="middle">
+    <circle cx="40" cy="50" r="8" fill="#0d0d0d"/><text x="40" y="28" font-weight="700">28 Oct</text><text x="40" y="76">Protocol,</text><text x="40" y="90">threat model</text>
+    <circle cx="170" cy="50" r="8" fill="#0d0d0d"/><text x="170" y="28" font-weight="700">18 Nov</text><text x="170" y="76">First browser</text><text x="170" y="90">calls</text>
+    <circle cx="290" cy="50" r="8" fill="#0d0d0d"/><text x="290" y="28" font-weight="700">19 Nov</text><text x="290" y="76">CI, review rules,</text><text x="290" y="90">server push</text>
+    <circle cx="410" cy="50" r="8" fill="#0d0d0d"/><text x="410" y="28" font-weight="700">30 Nov</text><text x="410" y="76">Security fixes,</text><text x="410" y="90">shared core</text>
+    <circle cx="530" cy="50" r="8" fill="#0d0d0d"/><text x="530" y="28" font-weight="700">17 Dec</text><text x="530" y="76">Android app</text><text x="530" y="90">merged</text>
+    <circle cx="655" cy="50" r="8" fill="#a3261d"/><text x="655" y="28" font-weight="700">20 Dec</text><text x="655" y="76">Safety codes,</text><text x="655" y="90">new UI, push</text>
+  </g>
+</svg>
+<figcaption>Figure 7. Milestones, taken from the repository history.</figcaption>
+</figure>
+<table>
+<thead><tr><th style="width:16%">Date</th><th>Milestone</th></tr></thead>
+<tbody>
+<tr><td>28 Oct 2026</td><td>Monorepo, coturn configuration, signaling protocol, threat model, shared schemas and their tests</td></tr>
+<tr><td>18 Nov 2026</td><td>SQLite database, registration and login, signaling server, ring timeout and heartbeat; web client with the first browser-to-browser calls</td></tr>
+<tr><td>19 Nov 2026</td><td>Branch and review rules, CODEOWNERS, CI; LAN access, ICE configuration, device registration and server-side push</td></tr>
+<tr><td>30 Nov 2026</td><td>Internal security review: JWT secret checks, push rate limits, deleted-user check, socket replacement fix; shared client core extracted</td></tr>
+<tr><td>3 Dec 2026</td><td>15-second heartbeat, timeouts for Google requests, clean shutdown</td></tr>
+<tr><td>13–17 Dec 2026</td><td>Android app set up and merged with the server and client core (Phase 2 merge)</td></tr>
+<tr><td>20 Dec 2026</td><td>Safety code, verified keys and blocking on web and Android; relay-only option; push on the phone; redesigned UI; ringtones; persistent DTLS key on the phone</td></tr>
+<tr><td>22 Dec 2026</td><td>Security evaluation and this report</td></tr>
+</tbody></table>
+
+<h3>20.2 Team and contributions</h3>
+<table>
+<thead><tr><th style="width:22%">Member</th><th style="width:28%">Role</th><th>Main contributions</th></tr></thead>
+<tbody>
+<tr><td>Nosherwan Tahir</td><td>Project lead, server</td><td>Repository rules, CODEOWNERS and CI; server LAN access, ICE configuration, device registration, server-side FCM push; heartbeat and timeout fixes; infrastructure</td></tr>
+<tr><td>Sohaib Akhtar</td><td>Web and shared core</td><td>Signaling protocol and shared schemas; web client and its call engine; shared client core; web and mobile user interface; fixes from the internal security review</td></tr>
+<tr><td>Muhammad Sadiq</td><td>Android</td><td>Android app, foreground service and incoming-call push on the phone; safety code and verified-key blocking on web and Android</td></tr>
+<tr><td>Saim Tariq</td><td>Quality</td><td>Testing, verification of calls across devices, and fixes</td></tr>
+</tbody></table>
+
+<h3>20.3 Collaboration and quality practices</h3>
+<ul>
+<li>One task per branch (<code>feat/…</code> or <code>fix/…</code>), merged into <code>main</code> only through pull requests.</li>
+<li>At least one approving review from another member; changes to shared schemas or the protocol need all four.</li>
+<li>CI runs type-checking and every test on each pull request.</li>
+<li>Small commits, each with its tests, and no unrelated refactoring.</li>
+</ul>
+
+<h3>20.4 Challenges and lessons learned</h3>
+<table>
+<thead><tr><th style="width:30%">Challenge</th><th>What we did and learned</th></tr></thead>
+<tbody>
+<tr><td>Sharing call logic between browser and React Native</td><td>Moved all logic into a platform-free client core with injected adapters. One set of tests now covers both apps.</td></tr>
+<tr><td>Metro bundler with pnpm workspaces</td><td>Mobile loads the built <code>dist/</code> of shared packages; documented the build order in <code>CLAUDE.md</code>.</td></tr>
+<tr><td>Stable keys for the safety code</td><td>WebRTC creates a new certificate per connection by default. We added long-lived certificates on both platforms, which needed native Kotlin code on Android.</td></tr>
+<tr><td>Phones cannot reach <code>localhost</code></td><td>Server address and TURN/STUN URLs use the computer's LAN IP; cleartext allowed in debug builds only.</td></tr>
+<tr><td>Hidden security bugs</td><td>An internal review found a server that would start with the public example secret and unlimited push spam; both were fixed with tests. This report's probe found eight more (Chapter 19).</td></tr>
+</tbody></table>
+</section>
+
+<!-- ================= 21 FUTURE WORK ================= -->
+<section class="chapter">
+<h2><span class="n">21</span>Future work</h2>
+<h3>21.1 Security hardening</h3>
+<ul>
+<li>Fix findings F1 to F8 (Chapter 19), starting with message size limits, CORS, security headers and constant-time login.</li>
+<li>Deploy behind HTTPS and WSS, with HSTS, before any use outside a local network.</li>
+<li>Short-lived, per-user TURN credentials using coturn's shared-secret mode.</li>
+<li>Token revocation and shorter session lifetimes with refresh tokens.</li>
+<li>QR-code key verification as an alternative to reading the code aloud.</li>
+<li>Reduce trust in the web server by shipping the web client as an installed app or with integrity-checked releases.</li>
+</ul>
+<h3>21.2 Features (not yet decided by the team)</h3>
+<ul>
+<li>Group calls, which need a different encryption design because a media server would otherwise decrypt audio.</li>
+<li>Encrypted text chat and an iOS app.</li>
+<li>A "call cancelled" push when the caller hangs up before the callee answers.</li>
+<li>Hosting on a server with a domain name and real certificates.</li>
+</ul>
+<h3>21.3 Evaluation</h3>
+<ul>
+<li>Automated tests for the Android app and end-to-end tests on real devices.</li>
+<li>A test of real push delivery and of TURN relaying across different networks.</li>
+<li>An external security review or penetration test.</li>
+</ul>
+</section>
+
+<!-- ================= 16 CONCLUSION ================= -->
+<section class="chapter">
+<h2><span class="n">22</span>Conclusion</h2>
+<p class="lede">SecureCall meets its main security goal: <b>call audio stays private between the two devices</b>, even from our own server and from any relay in the middle.</p>
+<p>It achieves this with standard, well-reviewed building blocks rather than custom cryptography: DTLS-SRTP for audio, Argon2id for passwords, HMAC-signed tokens for sessions, and a SHA-256 safety code that lets users detect, and for verified contacts prevent, a man-in-the-middle attack by the server itself. That last feature goes beyond what most student projects, and some commercial apps, provide.</p>
+<p>We have also been honest about what the app does not do. It is private, not anonymous: the server sees who calls whom. Local development uses unencrypted signaling, push notifications reveal the caller to Google, and the web client must trust the server that delivers it.</p>
+<p>Our own testing found eight weaknesses in the surrounding service, mainly username discovery, an open CORS policy, missing browser headers and unlimited message sizes. None of them exposes call audio, and each has a small, clear fix.</p>
+<div class="box dark"><h4>Recommended next steps, in order</h4>
+<ol style="margin:0">
+<li>Limit WebSocket message size and add schema length limits (F4).</li>
+<li>Lock CORS to the app's origin and add security headers with a CSP (F2, F3).</li>
+<li>Make login take the same time for unknown users (F1).</li>
+<li>Deploy behind HTTPS/WSS before any use outside a local network.</li>
+<li>Stop the reconnect loop for duplicate sessions (F6).</li>
+<li>Add token revocation, wider rate limits and short-lived TURN credentials (F5, F7, F8).</li>
+</ol></div>
+</section>
+
+
+<!-- ================= REFERENCES ================= -->
+<section class="chapter newpage">
+<h2>References</h2>
+<ol class="refs">
+<li>E. Rescorla, "WebRTC Security Architecture," RFC 8827, IETF, 2021.</li>
+<li>H. Alvestrand, "Overview: Real-Time Protocols for Browser-Based Applications," RFC 8825, IETF, 2021.</li>
+<li>E. Rescorla, "Security Considerations for WebRTC," RFC 8826, IETF, 2021.</li>
+<li>M. Baugher, D. McGrew, M. Naslund, E. Carrara and K. Norrman, "The Secure Real-time Transport Protocol (SRTP)," RFC 3711, IETF, 2004.</li>
+<li>D. McGrew and E. Rescorla, "Datagram Transport Layer Security (DTLS) Extension to Establish Keys for the Secure Real-time Transport Protocol (SRTP)," RFC 5764, IETF, 2010.</li>
+<li>J. Fischl, H. Tschofenig and E. Rescorla, "Framework for Establishing a Secure Real-time Transport Protocol (SRTP) Security Context Using Datagram Transport Layer Security (DTLS)," RFC 5763, IETF, 2010.</li>
+<li>E. Rescorla and N. Modadugu, "Datagram Transport Layer Security Version 1.2," RFC 6347, IETF, 2012.</li>
+<li>A. Biryukov, D. Dinu, D. Khovratovich and S. Josefsson, "Argon2 Memory-Hard Function for Password Hashing and Proof-of-Work Applications," RFC 9106, IETF, 2021.</li>
+<li>M. Jones, J. Bradley and N. Sakimura, "JSON Web Token (JWT)," RFC 7519, IETF, 2015.</li>
+<li>A. Keranen, C. Holmberg and J. Rosenberg, "Interactive Connectivity Establishment (ICE)," RFC 8445, IETF, 2018.</li>
+<li>P. Zimmermann, A. Johnston and J. Callas, "ZRTP: Media Path Key Agreement for Unicast Secure RTP," RFC 6189, IETF, 2011.</li>
+<li>F. Andreasen, M. Baugher and D. Wing, "Session Description Protocol (SDP) Security Descriptions for Media Streams," RFC 4568, IETF, 2006.</li>
+<li>T. Reddy, A. Johnston, P. Matthews and J. Rosenberg, "Traversal Using Relays around NAT (TURN)," RFC 8656, IETF, 2020.</li>
+<li>J.-M. Valin, K. Vos and T. Terriberry, "Definition of the Opus Audio Codec," RFC 6716, IETF, 2012.</li>
+<li>Signal, "Safety number updates," Signal blog, 2016. Available: signal.org/blog/safety-number-updates</li>
+<li>WhatsApp, "WhatsApp Encryption Overview," technical white paper. Available: whatsapp.com/security</li>
+<li>OWASP Foundation, "Password Storage Cheat Sheet," OWASP Cheat Sheet Series. Available: cheatsheetseries.owasp.org</li>
+<li>A. Shostack, <i>Threat Modeling: Designing for Security</i>. Indianapolis: Wiley, 2014.</li>
+<li>W3C, "Content Security Policy Level 3," W3C Working Draft. Available: w3.org/TR/CSP3</li>
+<li>P. A. Grassi et al., "Digital Identity Guidelines: Authentication and Lifecycle Management," NIST SP 800-63B, 2017.</li>
+</ol>
+</section>
+
+<!-- ================= APPENDIX ================= -->
+<section class="chapter newpage">
+<h2><span class="n">A</span>Appendix</h2>
+<h3>A.1 Security-relevant server settings</h3>
+<table>
+<thead><tr><th style="width:32%">Variable</th><th style="width:18%">Default</th><th>Effect</th></tr></thead>
+<tbody>
+<tr><td><code>JWT_SECRET</code></td><td>required</td><td>Token signing key; at least 32 characters, not a placeholder</td></tr>
+<tr><td><code>JWT_EXPIRES_IN</code></td><td>1h (team: 24h)</td><td>Token lifetime</td></tr>
+<tr><td><code>HOST</code></td><td>127.0.0.1</td><td>Network interface; <code>0.0.0.0</code> opens the server to the LAN</td></tr>
+<tr><td><code>RATE_LIMIT_MAX_AUTH</code></td><td>10</td><td>Login, registration and device registrations per window per IP</td></tr>
+<tr><td><code>RATE_LIMIT_WINDOW_AUTH</code></td><td>1 minute</td><td>Window for the limit above</td></tr>
+<tr><td><code>RING_TIMEOUT_MS</code></td><td>45000</td><td>How long a call rings before it is cancelled</td></tr>
+<tr><td><code>WS_PING_INTERVAL_MS</code></td><td>15000</td><td>Heartbeat; a socket missing one ping is dropped</td></tr>
+<tr><td><code>TURN_URLS</code>, <code>TURN_USERNAME</code>, <code>TURN_CREDENTIAL</code></td><td>empty</td><td>Relay settings given to logged-in users only</td></tr>
+<tr><td><code>FCM_SERVICE_ACCOUNT_PATH</code></td><td>unset (push off)</td><td>Firebase key file; never committed</td></tr>
+<tr><td><code>PUSH_MAX_PER_CALLER_PER_MINUTE</code></td><td>5</td><td>Push-triggering calls per caller per minute</td></tr>
+<tr><td><code>PUSH_PAIR_COOLDOWN_MS</code></td><td>30000</td><td>Minimum gap between pushes to the same callee</td></tr>
+<tr><td><code>FCM_REQUEST_TIMEOUT_MS</code></td><td>10000</td><td>Timeout for requests to Google</td></tr>
+</tbody></table>
+
+<h3>A.2 Glossary</h3>
+<table><tbody>
+<tr><td style="width:22%"><b>WebRTC</b></td><td>The web standard for real-time audio and video between devices, built into browsers and available on Android.</td></tr>
+<tr><td><b>DTLS</b></td><td>TLS for UDP. WebRTC uses it to agree the call's keys and check each device's certificate.</td></tr>
+<tr><td><b>SRTP</b></td><td>Secure Real-time Transport Protocol: encrypts and authenticates each audio packet.</td></tr>
+<tr><td><b>SDP</b></td><td>Session Description Protocol: the text each device sends to describe its call settings, including its DTLS fingerprint.</td></tr>
+<tr><td><b>Fingerprint</b></td><td>A SHA-256 hash of a device's DTLS certificate.</td></tr>
+<tr><td><b>ECDHE</b></td><td>Elliptic-curve Diffie-Hellman with fresh keys: lets two devices agree a secret over an open network, with forward secrecy.</td></tr>
+<tr><td><b>Forward secrecy</b></td><td>Stealing a long-term key later does not reveal past calls.</td></tr>
+<tr><td><b>Argon2id</b></td><td>A memory-hard password hashing function that resists GPU cracking.</td></tr>
+<tr><td><b>JWT</b></td><td>JSON Web Token: a signed statement of who is logged in.</td></tr>
+<tr><td><b>Signaling</b></td><td>The messages that set up a call, sent through our WebSocket server.</td></tr>
+<tr><td><b>STUN / TURN</b></td><td>STUN finds a device's public address; TURN relays traffic when a direct connection fails.</td></tr>
+<tr><td><b>ICE</b></td><td>The process that tries possible network paths and picks one that works.</td></tr>
+<tr><td><b>Man-in-the-middle</b></td><td>An attacker who secretly sits between two parties and relays their messages.</td></tr>
+<tr><td><b>CORS</b></td><td>Browser rules for which websites may call an API.</td></tr>
+<tr><td><b>CSP</b></td><td>Content Security Policy: a header that restricts which scripts a page may run.</td></tr>
+<tr><td><b>FCM</b></td><td>Firebase Cloud Messaging, Google's push notification service.</td></tr>
+</tbody></table>
+
+<h3>A.3 Running the system locally</h3>
+<p>From a clean checkout, with Node.js 20+ and pnpm installed:</p>
+<table><tbody>
+<tr><td style="width:40%">Install dependencies</td><td><code>pnpm install</code></td></tr>
+<tr><td>Build the shared packages</td><td><code>pnpm --filter @securecall/shared build</code> and <code>pnpm --filter @securecall/client-core build</code></td></tr>
+<tr><td>Configure the server</td><td>Copy <code>.env.example</code> to <code>.env</code> and set a random <code>JWT_SECRET</code> of at least 32 characters</td></tr>
+<tr><td>Run the server</td><td><code>pnpm --filter server dev</code></td></tr>
+<tr><td>Run the web client</td><td><code>pnpm --filter web dev</code></td></tr>
+<tr><td>Install the Android app (USB debugging)</td><td><code>cd mobile &amp;&amp; npx expo run:android</code></td></tr>
+<tr><td>Run all tests and type checks</td><td><code>pnpm -r test</code> and <code>pnpm -r typecheck</code></td></tr>
+</tbody></table>
+<p class="small muted">Phones cannot reach <code>localhost</code>: use the computer's LAN IP for the server address and set <code>HOST=0.0.0.0</code>, <code>TURN_URLS</code> and <code>STUN_URLS</code> to that IP.</p>
+
+</section>
+
+</body>
+</html>
